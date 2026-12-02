@@ -67,7 +67,7 @@ desktop:
 		build CODE_SIGNING_ALLOWED=NO ENABLE_DEBUG_DYLIB=NO
 
 desktop-test:
-	aventure-compute run --lane java-chat-desktop-test-build --weight 8 -- \
+	aventure-compute run --lane java-chat:native-desktop-test-build --weight 8 -- \
 		xcodebuild \
 			-project desktopApp/JavaChatDesktop.xcodeproj \
 			-scheme JavaChatDesktop \
@@ -75,7 +75,7 @@ desktop-test:
 			-destination 'platform=macOS,arch=arm64' \
 			-derivedDataPath desktopApp/build-test \
 			build-for-testing CODE_SIGNING_ALLOWED=NO ENABLE_DEBUG_DYLIB=NO
-	aventure-compute run --lane java-chat-desktop-test --weight 2 -- \
+	aventure-compute run --lane java-chat:native-desktop-test --weight 2 -- \
 		xcodebuild \
 			-project desktopApp/JavaChatDesktop.xcodeproj \
 			-scheme JavaChatDesktop \
@@ -167,7 +167,7 @@ ios:
 ios-test:
 	@test -n "$(IOS_SIMULATOR_ID)" || \
 		(echo "Set IOS_SIMULATOR_ID to an installed simulator UDID." >&2; exit 2)
-	aventure-compute run --lane java-chat-ios-test-build --weight 8 \
+	aventure-compute run --lane java-chat:native-ios-test-build --weight 8 \
 		--resource "$$HOME/Library/Developer/CoreSimulator/Devices/$(IOS_SIMULATOR_ID)/aventure-test-lane.lock" -- \
 		xcodebuild \
 			-project iosApp/JavaChat.xcodeproj \
@@ -180,7 +180,7 @@ ios-test:
 		mkdir -p iosApp/build-test/receipts; \
 		receipt_dir="$$(mktemp -d "$$PWD/iosApp/build-test/receipts/ios-test.XXXXXX")"; \
 		receipt="$$receipt_dir/Tests.xcresult"; \
-		aventure-compute run --lane java-chat-ios-test --weight 2 \
+		aventure-compute run --lane java-chat:native-ios-test --weight 2 \
 			--resource "$$HOME/Library/Developer/CoreSimulator/Devices/$(IOS_SIMULATOR_ID)/aventure-test-lane.lock" -- \
 			ios-simulator-session "$(IOS_SIMULATOR_ID)" - xcodebuild \
 				-project iosApp/JavaChat.xcodeproj \
