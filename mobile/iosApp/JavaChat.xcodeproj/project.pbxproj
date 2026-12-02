@@ -52,6 +52,7 @@
 		A0020000000000000000000F /* AppAppearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../Shared/AppAppearance.swift; sourceTree = SOURCE_ROOT; };
 		A00200000000000000000010 /* Settings.bundle */ = {isa = PBXFileReference; lastKnownFileType = "wrapper.plug-in"; path = Settings.bundle; sourceTree = "<group>"; };
 		A00200000000000000000011 /* AppAppearanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppAppearanceTests.swift; sourceTree = "<group>"; };
+		A00200000000000000000012 /* compilation-cache.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = "compilation-cache.xcconfig"; path = "../compilation-cache.xcconfig"; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -64,6 +65,7 @@
 			isa = PBXGroup;
 			children = (
 				A0020000000000000000000F /* AppAppearance.swift */,
+				A00200000000000000000012 /* compilation-cache.xcconfig */,
 				A00700000000000000000002 /* JavaChat */,
 				A00700000000000000000003 /* Tests */,
 				A00700000000000000000004 /* Products */,
@@ -264,6 +266,7 @@
 			GENERATE_INFOPLIST_FILE = YES;
 			PRODUCT_BUNDLE_IDENTIFIER = ai.javachat.tests;
 			PRODUCT_NAME = "$(TARGET_NAME)";
+			SWIFT_EMIT_LOC_STRINGS = NO;
 			SWIFT_VERSION = 5.0;
 			TARGETED_DEVICE_FAMILY = "1,2";
 			TEST_HOST = "$(BUILT_PRODUCTS_DIR)/JavaChat.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/JavaChat";
@@ -275,11 +278,12 @@
 			GENERATE_INFOPLIST_FILE = YES;
 			PRODUCT_BUNDLE_IDENTIFIER = ai.javachat.tests;
 			PRODUCT_NAME = "$(TARGET_NAME)";
+			SWIFT_EMIT_LOC_STRINGS = NO;
 			SWIFT_VERSION = 5.0;
 			TARGETED_DEVICE_FAMILY = "1,2";
 			TEST_HOST = "$(BUILT_PRODUCTS_DIR)/JavaChat.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/JavaChat";
 		}; name = Release; };
-		A00C00000000000000000005 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {
+		A00C00000000000000000005 /* Debug */ = {isa = XCBuildConfiguration; baseConfigurationReference = A00200000000000000000012 /* compilation-cache.xcconfig */; buildSettings = {
 			ALWAYS_SEARCH_USER_PATHS = NO;
 			CLANG_ANALYZER_NONNULL = YES;
 			CLANG_ENABLE_MODULES = YES;
@@ -297,6 +301,8 @@
 			CLANG_WARN_UNREACHABLE_CODE = YES;
 			DEBUG_INFORMATION_FORMAT = dwarf;
 			ENABLE_TESTABILITY = YES;
+			ENABLE_USER_SCRIPT_SANDBOXING = YES;
+			FUSE_BUILD_SCRIPT_PHASES = YES;
 			GCC_C_LANGUAGE_STANDARD = gnu17;
 			GCC_NO_COMMON_BLOCKS = YES;
 			GCC_OPTIMIZATION_LEVEL = 0;
@@ -304,9 +310,10 @@
 			ONLY_ACTIVE_ARCH = YES;
 			SDKROOT = iphoneos;
 			SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+			SWIFT_COMPILATION_MODE = singlefile;
 			SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 		}; name = Debug; };
-		A00C00000000000000000006 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {
+		A00C00000000000000000006 /* Release */ = {isa = XCBuildConfiguration; baseConfigurationReference = A00200000000000000000012 /* compilation-cache.xcconfig */; buildSettings = {
 			ALWAYS_SEARCH_USER_PATHS = NO;
 			CLANG_ANALYZER_NONNULL = YES;
 			CLANG_ENABLE_MODULES = YES;
@@ -324,6 +331,8 @@
 			CLANG_WARN_UNREACHABLE_CODE = YES;
 			DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 			ENABLE_NS_ASSERTIONS = NO;
+			ENABLE_USER_SCRIPT_SANDBOXING = YES;
+			FUSE_BUILD_SCRIPT_PHASES = YES;
 			GCC_C_LANGUAGE_STANDARD = gnu17;
 			GCC_NO_COMMON_BLOCKS = YES;
 			IPHONEOS_DEPLOYMENT_TARGET = 27.0;

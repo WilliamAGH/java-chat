@@ -44,6 +44,7 @@
 		D15EA0200000000000000001 /* WebNavigationPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebNavigationPolicyTests.swift; sourceTree = "<group>"; };
 		D15EA0210000000000000001 /* PageLinkActionsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageLinkActionsTests.swift; sourceTree = "<group>"; };
 		D15EA0220000000000000001 /* AppAppearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../Shared/AppAppearance.swift; sourceTree = SOURCE_ROOT; };
+		D15EA0230000000000000001 /* compilation-cache.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = "compilation-cache.xcconfig"; path = "../compilation-cache.xcconfig"; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -68,6 +69,7 @@
 			isa = PBXGroup;
 			children = (
 				D15EA0220000000000000001 /* AppAppearance.swift */,
+				D15EA0230000000000000001 /* compilation-cache.xcconfig */,
 				D15EA0040000000000000001 /* JavaChatDesktop */,
 				D15EA0050000000000000001 /* JavaChatDesktopTests */,
 				D15EA0030000000000000001 /* Products */,
@@ -238,20 +240,34 @@
 /* Begin XCBuildConfiguration section */
 		D15EA0810000000000000001 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = D15EA0230000000000000001 /* compilation-cache.xcconfig */;
 			buildSettings = {
 				CLANG_ENABLE_MODULES = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				FUSE_BUILD_SCRIPT_PHASES = YES;
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = singlefile;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 6.0;
 			};
 			name = Debug;
 		};
 		D15EA0820000000000000001 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = D15EA0230000000000000001 /* compilation-cache.xcconfig */;
 			buildSettings = {
 				CLANG_ENABLE_MODULES = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				FUSE_BUILD_SCRIPT_PHASES = YES;
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				ONLY_ACTIVE_ARCH = NO;
 				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 6.0;
 			};
 			name = Release;
@@ -312,6 +328,7 @@
 				PRODUCT_MODULE_NAME = JavaChatDesktopTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = macosx;
+				SWIFT_EMIT_LOC_STRINGS = NO;
 				SWIFT_VERSION = 6.0;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/JavaChat.app/Contents/MacOS/JavaChat";
 				TEST_TARGET_NAME = JavaChatDesktop;
@@ -331,6 +348,7 @@
 				PRODUCT_MODULE_NAME = JavaChatDesktopTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = macosx;
+				SWIFT_EMIT_LOC_STRINGS = NO;
 				SWIFT_VERSION = 6.0;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/JavaChat.app/Contents/MacOS/JavaChat";
 				TEST_TARGET_NAME = JavaChatDesktop;

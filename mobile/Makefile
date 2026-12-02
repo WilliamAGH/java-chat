@@ -8,10 +8,11 @@ APPLE_BUILD_HOST := $(or $(shell remote-slot apple-host),$(error remote-slot app
 endif
 ifeq ($(filter $(APPLE_BUILD_HOST),$(shell hostname -s)),)
 APPLE_BUILD_HOST_VARIABLES := $(strip $(foreach variable,$(sort $(.VARIABLES)),$(if $(filter command line,$(origin $(variable))),'$(variable)=$(subst ','\'',$(value $(variable)))')))
+PHASE_LEASED_GOALS := desktop-test ios-test
 .DEFAULT_GOAL := apple-build-host
 .PHONY: apple-build-host $(MAKECMDGOALS)
 apple-build-host:
-	remote-slot run $(APPLE_BUILD_HOST) $(if $(filter ios-test,$(MAKECMDGOALS)),$(if $(filter-out ios-test,$(MAKECMDGOALS)),,--weight 0)) -- make $(MAKECMDGOALS) $(APPLE_BUILD_HOST_VARIABLES)
+	remote-slot run $(APPLE_BUILD_HOST) $(if $(filter $(PHASE_LEASED_GOALS),$(MAKECMDGOALS)),$(if $(filter-out $(PHASE_LEASED_GOALS),$(MAKECMDGOALS)),,--weight 0)) -- make $(MAKECMDGOALS) $(APPLE_BUILD_HOST_VARIABLES)
 ifneq ($(MAKECMDGOALS),)
 $(MAKECMDGOALS): apple-build-host ; @:
 endif
@@ -63,16 +64,26 @@ desktop:
 		-configuration Debug \
 		-destination 'platform=macOS,arch=arm64' \
 		-derivedDataPath desktopApp/build \
-		build CODE_SIGNING_ALLOWED=NO
+		build CODE_SIGNING_ALLOWED=NO ENABLE_DEBUG_DYLIB=NO
 
 desktop-test:
-	xcodebuild \
-		-project desktopApp/JavaChatDesktop.xcodeproj \
-		-scheme JavaChatDesktop \
-		-configuration Debug \
-		-destination 'platform=macOS,arch=arm64' \
-		-derivedDataPath desktopApp/build-test \
-		test CODE_SIGNING_ALLOWED=NO
+	aventure-compute run --lane java-chat-desktop-test-build --weight 8 -- \
+		xcodebuild \
+			-project desktopApp/JavaChatDesktop.xcodeproj \
+			-scheme JavaChatDesktop \
+			-configuration Debug \
+			-destination 'platform=macOS,arch=arm64' \
+			-derivedDataPath desktopApp/build-test \
+			build-for-testing CODE_SIGNING_ALLOWED=NO ENABLE_DEBUG_DYLIB=NO
+	aventure-compute run --lane java-chat-desktop-test --weight 2 -- \
+		xcodebuild \
+			-project desktopApp/JavaChatDesktop.xcodeproj \
+			-scheme JavaChatDesktop \
+			-configuration Debug \
+			-destination 'platform=macOS,arch=arm64' \
+			-derivedDataPath desktopApp/build-test \
+			-parallel-testing-enabled NO \
+			test-without-building CODE_SIGNING_ALLOWED=NO ENABLE_DEBUG_DYLIB=NO
 
 desktop-archive: signing-session
 	xcodebuild \
@@ -151,7 +162,7 @@ ios:
 		-configuration Debug \
 		-destination 'generic/platform=iOS Simulator' \
 		-derivedDataPath iosApp/build \
-		build CODE_SIGNING_ALLOWED=NO
+		build CODE_SIGNING_ALLOWED=NO ENABLE_DEBUG_DYLIB=NO ARCHS=arm64
 
 ios-test:
 	@test -n "$(IOS_SIMULATOR_ID)" || \
@@ -164,12 +175,12 @@ ios-test:
 			-configuration Debug \
 			-destination 'platform=iOS Simulator,id=$(IOS_SIMULATOR_ID)' \
 			-derivedDataPath iosApp/build-test \
-			build-for-testing CODE_SIGNING_ALLOWED=NO
+			build-for-testing CODE_SIGNING_ALLOWED=NO ENABLE_DEBUG_DYLIB=NO
 	@set -e; \
 		mkdir -p iosApp/build-test/receipts; \
 		receipt_dir="$$(mktemp -d "$$PWD/iosApp/build-test/receipts/ios-test.XXXXXX")"; \
 		receipt="$$receipt_dir/Tests.xcresult"; \
-		aventure-compute run --lane java-chat-ios-test --weight 8 \
+		aventure-compute run --lane java-chat-ios-test --weight 2 \
 			--resource "$$HOME/Library/Developer/CoreSimulator/Devices/$(IOS_SIMULATOR_ID)/aventure-test-lane.lock" -- \
 			ios-simulator-session "$(IOS_SIMULATOR_ID)" - xcodebuild \
 				-project iosApp/JavaChat.xcodeproj \
@@ -179,7 +190,7 @@ ios-test:
 				-derivedDataPath iosApp/build-test \
 				-resultBundlePath "$$receipt" \
 				$(IOS_TEST_ARGS) -parallel-testing-enabled NO \
-				test-without-building CODE_SIGNING_ALLOWED=NO; \
+				test-without-building CODE_SIGNING_ALLOWED=NO ENABLE_DEBUG_DYLIB=NO; \
 		summary="$$(xcrun xcresulttool get test-results summary --path "$$receipt" --compact)"; \
 		printf '%s\n' "$$summary" | jq -e '.passedTests > 0 and .failedTests == 0 and .skippedTests == 0 and .passedTests == .totalTestCount' || \
 			{ echo "Native tests did not all execute and pass: $$receipt" >&2; exit 1; }; \
