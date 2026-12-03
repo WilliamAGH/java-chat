@@ -17,15 +17,42 @@ dokploy_api="${DOKPLOY_URL%/}/api"
 # sources, so an image deployment carries the commit in the label itself.
 revision_label="otel.service.version"
 
+dokploy_request() {
+  local method="$1"
+  local endpoint="$2"
+  local payload="${3:-}"
+  local response_file
+  local http_status
+  response_file="$(mktemp)"
+  local curl_args=(
+    --silent --show-error --connect-timeout 10 --max-time 30
+    --header "x-api-key: ${DOKPLOY_API_KEY}"
+    --output "$response_file" --write-out '%{http_code}'
+    "${dokploy_api}/${endpoint}"
+  )
+  if [[ "$method" == POST ]]; then
+    curl_args=(--header 'content-type: application/json' --data "$payload" "${curl_args[@]}")
+  fi
+  if ! http_status="$(curl "${curl_args[@]}")"; then
+    rm -f "$response_file"
+    return 1
+  fi
+  if [[ ! "$http_status" =~ ^2[0-9]{2}$ ]] || ! jq empty "$response_file" >/dev/null 2>&1; then
+    printf 'Dokploy %s %s returned HTTP %s (expected 2xx JSON; check Cloudflare Access / allowlist)\n' \
+      "$method" "$endpoint" "${http_status:-unknown}" >&2
+    rm -f "$response_file"
+    return 1
+  fi
+  cat "$response_file"
+  rm -f "$response_file"
+}
+
 dokploy_get() {
-  curl --fail-with-body --silent --show-error --connect-timeout 10 --max-time 30 \
-    --header "x-api-key: ${DOKPLOY_API_KEY}" "${dokploy_api}/$1"
+  dokploy_request GET "$1"
 }
 
 dokploy_post() {
-  curl --fail-with-body --silent --show-error --connect-timeout 10 --max-time 30 \
-    --header "x-api-key: ${DOKPLOY_API_KEY}" --header 'content-type: application/json' \
-    --data "$2" "${dokploy_api}/$1"
+  dokploy_request POST "$1" "$2"
 }
 
 application="$(dokploy_get "application.one?applicationId=${DOKPLOY_APPLICATION_ID}")"

@@ -141,7 +141,7 @@ jobs:
       - name: Run tests, build, and static analysis
         run: |
           make test-shell
-          ./scripts/with_build_state_lock.sh ./gradlew -Dorg.gradle.vfs.watch=false cleanTest test build spotbugsMain
+          ./scripts/with_build_state_lock.sh ./gradlew -Dorg.gradle.vfs.watch=false --no-daemon cleanTest test build spotbugsMain
       
       - name: Upload test reports on failure
         if: failure()
