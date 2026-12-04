@@ -35,10 +35,6 @@ java {
     }
 }
 
-repositories {
-    mavenCentral()
-}
-
 // Exclude commons-logging globally to avoid conflicts with Spring's spring-jcl
 configurations.all {
     exclude(group = "commons-logging", module = "commons-logging")
