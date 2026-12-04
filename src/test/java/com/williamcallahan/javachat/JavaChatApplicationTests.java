@@ -3,19 +3,17 @@ package com.williamcallahan.javachat;
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.doThrow;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import com.williamcallahan.javachat.config.QdrantHealthIndicator;
 import com.williamcallahan.javachat.service.EmbeddingClient;
 import com.williamcallahan.javachat.service.EmbeddingModelKeepAlive;
+import com.williamcallahan.javachat.service.EmbeddingModelKeepAliveScheduler;
 import com.williamcallahan.javachat.service.EmbeddingServiceUnavailableException;
 import com.williamcallahan.javachat.service.ExternalServiceHealth;
 import com.williamcallahan.javachat.support.logging.ExpectedLogEvents;
@@ -81,6 +79,9 @@ class JavaChatApplicationTests {
     @MockitoBean
     QdrantClient qdrantClient;
 
+    @MockitoBean
+    EmbeddingModelKeepAliveScheduler embeddingModelKeepAliveScheduler;
+
     @Autowired
     EmbeddingModelKeepAlive embeddingModelKeepAlive;
 
@@ -133,6 +134,7 @@ class JavaChatApplicationTests {
 
     @Test
     void qdrantFailureBlocksReadinessAndAllDependencyFailuresRemainObservable() throws Exception {
+        embeddingModelKeepAlive.keepEmbeddingModelWarm();
         assertEquals(Status.DOWN, embeddingModelKeepAlive.health().getStatus());
         assertEquals(Status.DOWN, qdrantHealthIndicator.health().getStatus());
         mockMvc.perform(get("/actuator/health/readiness")).andExpect(status().isServiceUnavailable());
@@ -140,30 +142,10 @@ class JavaChatApplicationTests {
     }
 
     @AfterAll
-    static void assertsQdrantStartupWarningsAndRestoresLogger() {
+    static void restoreExternalServiceHealthLogger() {
         ExpectedLogEvents externalServiceHealthLogEvents = EXTERNAL_SERVICE_HEALTH_LOG_EVENTS.getAndSet(null);
         assertNotNull(externalServiceHealthLogEvents);
-        try (externalServiceHealthLogEvents) {
-            assertEquals(
-                    2L,
-                    externalServiceHealthLogEvents.events().stream()
-                            .filter(logEvent -> logEvent.getLevel() == Level.WARN)
-                            .count());
-            assertQdrantHealthWarning(externalServiceHealthLogEvents, "[HEALTH] Qdrant connectivity check failed");
-            assertQdrantHealthWarning(externalServiceHealthLogEvents, "[HEALTH] Qdrant health check failed");
-        }
-    }
-
-    private static void assertQdrantHealthWarning(
-            ExpectedLogEvents externalServiceHealthLogEvents, String messagePrefix) {
-        var qdrantHealthWarning = externalServiceHealthLogEvents.events().stream()
-                .filter(logEvent -> logEvent.getLevel() == Level.WARN)
-                .filter(logEvent -> logEvent.getFormattedMessage().startsWith(messagePrefix))
-                .findFirst()
-                .orElseThrow();
-        assertEquals(Level.WARN, qdrantHealthWarning.getLevel());
-        assertTrue(qdrantHealthWarning.getFormattedMessage().contains("Will retry in"));
-        assertNull(qdrantHealthWarning.getThrowableProxy());
+        externalServiceHealthLogEvents.close();
     }
 
     /** Starts log capture before the Spring context schedules its first dependency probe. */

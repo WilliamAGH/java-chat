@@ -35,10 +35,6 @@ java {
     }
 }
 
-repositories {
-    mavenCentral()
-}
-
 // Exclude commons-logging globally to avoid conflicts with Spring's spring-jcl
 configurations.all {
     exclude(group = "commons-logging", module = "commons-logging")
@@ -183,6 +179,7 @@ spotless {
 
 // Test configuration - base settings for all Test tasks
 tasks.withType<Test> {
+    maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
     testLogging {
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
         showStackTraces = true

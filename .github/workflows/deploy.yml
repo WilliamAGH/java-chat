@@ -1,0 +1,103 @@
+name: Publish and deploy Java Chat
+
+on:
+  workflow_call:
+    inputs:
+      image-name:
+        required: true
+        type: string
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: ${{ github.ref_name == 'main' && 'production' || 'development' }}
+      url: ${{ github.ref_name == 'main' && 'https://javachat.ai' || 'https://dev.javachat.ai' }}
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: dokploy-${{ github.ref_name }}
+      cancel-in-progress: false
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Load registry hosts from Infisical
+        uses: Infisical/secrets-action@d2e351f16c6ca20d17c85e6c992e04bdeb64e87d # v1.0.18
+        with:
+          method: oidc
+          identity-id: 303d8463-c07e-4e2a-bf0e-729517236b84
+          domain: https://infisical.haiku.host
+          project-slug: nexus-registry-hosts
+          env-slug: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
+          secret-path: /
+
+      - name: Download platform digests
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: image-digest-*
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - name: Log in to the image registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ${{ env.IMAGE_REGISTRY }}
+          username: ${{ secrets.REGISTRY_USERNAME }}
+          password: ${{ secrets.REGISTRY_PASSWORD }}
+
+      - name: Publish multi-platform image index
+        id: index
+        working-directory: ${{ runner.temp }}/digests
+        env:
+          IMAGE_REPOSITORY: ${{ env.IMAGE_REGISTRY }}/${{ inputs.image-name }}
+          IMAGE_TAG: ${{ env.IMAGE_REGISTRY }}/${{ inputs.image-name }}:${{ github.ref_name }}-${{ github.sha }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          platform_images=()
+          for runner in ubuntu-24.04 ubuntu-24.04-arm; do
+            digest_files=("image-digest-${runner}"/*)
+            if (( ${#digest_files[@]} != 1 )) || [[ ! -f "${digest_files[0]}" ]]; then
+              printf 'Expected one digest artifact for %s.\n' "$runner" >&2
+              exit 1
+            fi
+            platform_digest="${digest_files[0]##*/}"
+            if [[ ! "$platform_digest" =~ ^[0-9a-f]{64}$ ]]; then
+              printf 'Invalid image digest artifact for %s.\n' "$runner" >&2
+              exit 1
+            fi
+            platform_images+=("${IMAGE_REPOSITORY}@sha256:${platform_digest}")
+          done
+          docker buildx imagetools create --tag "$IMAGE_TAG" "${platform_images[@]}"
+          docker buildx imagetools inspect "$IMAGE_TAG"
+          index_digest="$(docker buildx imagetools inspect "$IMAGE_TAG" --format '{{json .Manifest}}' | jq --exit-status --raw-output .digest)"
+          printf 'reference=%s@%s\n' "$IMAGE_REPOSITORY" "$index_digest" >>"$GITHUB_OUTPUT"
+
+      - name: Connect to the private deployment network
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
+        with:
+          oauth-client-id: ${{ vars.TAILSCALE_CLIENT_ID }}
+          audience: ${{ vars.TAILSCALE_AUDIENCE }}
+          tags: tag:javachat-deploy
+          use-cache: 'false'
+          log-mode: quiet
+
+      - name: Deploy image digest to Dokploy
+        env:
+          DOKPLOY_URL: ${{ secrets.DOKPLOY_URL }}
+          DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_RELEASE_KEY }}
+          DOKPLOY_TAILNET_HOST: ${{ secrets.DOKPLOY_TAILNET_HOST }}
+          DOKPLOY_APPLICATION_ID: ${{ vars.DOKPLOY_APPLICATION_ID }}
+          DOKPLOY_REGISTRY_ID: ${{ vars.DOKPLOY_REGISTRY_ID }}
+          IMAGE_REFERENCE: ${{ steps.index.outputs.reference }}
+          SOURCE_COMMIT: ${{ github.sha }}
+          PUBLIC_URL: ${{ github.ref_name == 'main' && 'https://javachat.ai' || 'https://dev.javachat.ai' }}
+        run: scripts/deploy_dokploy_image.sh "${DOKPLOY_TAILNET_HOST:?Set the private Dokploy host for this environment}"

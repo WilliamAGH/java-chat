@@ -6,6 +6,7 @@ import com.williamcallahan.javachat.adapters.in.web.security.ClerkAuthorizedPart
 import com.williamcallahan.javachat.adapters.in.web.security.CsrfAccessDeniedHandler;
 import com.williamcallahan.javachat.adapters.out.clerk.ClerkApiKeyVerifier;
 import java.util.List;
+import java.util.Set;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.actuate.autoconfigure.security.servlet.EndpointRequest;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -14,7 +15,10 @@ import org.springframework.boot.autoconfigure.security.oauth2.resource.OAuth2Res
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.MediaType;
+import org.springframework.security.config.ObjectPostProcessor;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -26,9 +30,12 @@ import org.springframework.security.oauth2.server.resource.web.authentication.Be
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
+import org.springframework.security.web.header.HeaderWriterFilter;
+import org.springframework.security.web.header.writers.CacheControlHeadersWriter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+import org.springframework.web.servlet.HandlerMapping;
 
 /**
  * Security configuration for API endpoints and static resources.
@@ -119,6 +126,19 @@ public class SecurityConfig {
         csrfTokenRepository.setCookieCustomizer(csrfCookie -> csrfCookie.sameSite("Lax"));
         CsrfTokenRequestAttributeHandler requestHandler = new CsrfTokenRequestAttributeHandler();
         CsrfAccessDeniedHandler accessDeniedHandler = new CsrfAccessDeniedHandler(objectMapper);
+        // Application and static resource responses must be able to supply their own cache policy.
+        CacheControlHeadersWriter cacheDefaults = new CacheControlHeadersWriter();
+        HeaderWriterFilter responseCacheDefaults = new HeaderWriterFilter(List.of((httpRequest, httpResponse) -> {
+            // SSE handlers set their cache policy before async output; even a Tomcat header read can race its encoding.
+            if (httpRequest.isAsyncStarted()
+                    && httpRequest.getAttribute(HandlerMapping.PRODUCIBLE_MEDIA_TYPES_ATTRIBUTE)
+                            instanceof Set<?> mediaTypes
+                    && mediaTypes.contains(MediaType.TEXT_EVENT_STREAM)) {
+                return;
+            }
+            cacheDefaults.writeHeaders(httpRequest, httpResponse);
+        }));
+        responseCacheDefaults.setBeanName("responseCacheDefaults");
 
         http.cors(c -> c.configurationSource(corsConfigurationSource))
                 .csrf(csrf -> csrf.csrfTokenRepository(csrfTokenRepository)
@@ -152,7 +172,17 @@ public class SecurityConfig {
                 // and enforce the per-profile Content-Security-Policy on every response.
                 .headers(headers -> headers.frameOptions(frameOptions -> frameOptions.sameOrigin())
                         .contentSecurityPolicy(contentSecurityPolicy ->
-                                contentSecurityPolicy.policyDirectives(appProperties.getContentSecurityPolicy())))
+                                contentSecurityPolicy.policyDirectives(appProperties.getContentSecurityPolicy()))
+                        .cacheControl(HeadersConfigurer.CacheControlConfig::disable)
+                        .withObjectPostProcessor(new ObjectPostProcessor<HeaderWriterFilter>() {
+                            @Override
+                            public <T extends HeaderWriterFilter> T postProcess(T headerWriterFilter) {
+                                // Otherwise the request thread can add headers while an SSE writer commits them.
+                                headerWriterFilter.setShouldWriteHeadersEagerly(true);
+                                return headerWriterFilter;
+                            }
+                        }))
+                .addFilterAfter(responseCacheDefaults, HeaderWriterFilter.class)
                 .httpBasic(b -> b.disable())
                 .formLogin(f -> f.disable())
                 .addFilterBefore(
