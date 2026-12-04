@@ -426,8 +426,5 @@ jobs:
     uses: ./.github/workflows/deploy.yml
     with:
       image-name: *image-name
-    secrets:
-      registry-username: ${{ secrets.REGISTRY_USERNAME }}
-      registry-password: ${{ secrets.REGISTRY_PASSWORD }}
-      dokploy-url: ${{ secrets.DOKPLOY_URL }}
-      dokploy-host: ${{ secrets.DOKPLOY_TAILNET_HOST }}
+    # GitHub Actions does not inject the called job's environment secrets with a named map.
+    secrets: inherit
