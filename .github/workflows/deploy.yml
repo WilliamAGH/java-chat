@@ -54,7 +54,6 @@ jobs:
         with:
           path: ${{ runner.temp }}/digests
           pattern: image-digest-*
-          merge-multiple: true
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
@@ -74,8 +73,19 @@ jobs:
           IMAGE_TAG: ${{ env.IMAGE_REGISTRY }}/${{ inputs.image-name }}:${{ github.ref_name }}-${{ github.sha }}
         run: |
           set -euo pipefail
+          shopt -s nullglob
           platform_images=()
-          for platform_digest in *; do
+          for runner in ubuntu-24.04 ubuntu-24.04-arm; do
+            digest_files=("image-digest-${runner}"/*)
+            if (( ${#digest_files[@]} != 1 )) || [[ ! -f "${digest_files[0]}" ]]; then
+              printf 'Expected one digest artifact for %s.\n' "$runner" >&2
+              exit 1
+            fi
+            platform_digest="${digest_files[0]##*/}"
+            if [[ ! "$platform_digest" =~ ^[0-9a-f]{64}$ ]]; then
+              printf 'Invalid image digest artifact for %s.\n' "$runner" >&2
+              exit 1
+            fi
             platform_images+=("${IMAGE_REPOSITORY}@sha256:${platform_digest}")
           done
           docker buildx imagetools create --tag "$IMAGE_TAG" "${platform_images[@]}"
@@ -89,7 +99,6 @@ jobs:
           oauth-client-id: ${{ vars.TAILSCALE_CLIENT_ID }}
           audience: ${{ vars.TAILSCALE_AUDIENCE }}
           tags: tag:javachat-deploy
-          args: --accept-routes=false
           use-cache: 'false'
           log-mode: quiet
 
