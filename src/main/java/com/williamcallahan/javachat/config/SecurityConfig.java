@@ -128,15 +128,15 @@ public class SecurityConfig {
         CsrfAccessDeniedHandler accessDeniedHandler = new CsrfAccessDeniedHandler(objectMapper);
         // Application and static resource responses must be able to supply their own cache policy.
         CacheControlHeadersWriter cacheDefaults = new CacheControlHeadersWriter();
-        HeaderWriterFilter responseCacheDefaults = new HeaderWriterFilter(List.of((request, response) -> {
+        HeaderWriterFilter responseCacheDefaults = new HeaderWriterFilter(List.of((httpRequest, httpResponse) -> {
             // SSE handlers set their cache policy before async output; even a Tomcat header read can race its encoding.
-            if (request.isAsyncStarted()
-                    && request.getAttribute(HandlerMapping.PRODUCIBLE_MEDIA_TYPES_ATTRIBUTE)
+            if (httpRequest.isAsyncStarted()
+                    && httpRequest.getAttribute(HandlerMapping.PRODUCIBLE_MEDIA_TYPES_ATTRIBUTE)
                             instanceof Set<?> mediaTypes
                     && mediaTypes.contains(MediaType.TEXT_EVENT_STREAM)) {
                 return;
             }
-            cacheDefaults.writeHeaders(request, response);
+            cacheDefaults.writeHeaders(httpRequest, httpResponse);
         }));
         responseCacheDefaults.setBeanName("responseCacheDefaults");
 

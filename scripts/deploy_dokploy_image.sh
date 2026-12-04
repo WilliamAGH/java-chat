@@ -30,7 +30,7 @@ revision_label="otel.service.version"
 dokploy_request() {
   local method="$1"
   local endpoint="$2"
-  local payload="${3:-}"
+  local dokploy_request_json="${3:-}"
   local response_file
   local http_status
   response_file="$(mktemp)"
@@ -45,7 +45,7 @@ dokploy_request() {
     curl_args+=(--connect-to "${dokploy_host}:443:${private_host}:443" --noproxy '*')
   fi
   if [[ "$method" == POST ]]; then
-    curl_args+=(--header 'content-type: application/json' --data "$payload")
+    curl_args+=(--header 'content-type: application/json' --data "$dokploy_request_json")
   fi
   if ! http_status="$(curl --disable "${curl_args[@]}" <<<"x-api-key: ${DOKPLOY_API_KEY}")"; then
     rm -f "$response_file"
