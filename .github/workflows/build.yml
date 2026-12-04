@@ -189,7 +189,7 @@ jobs:
         with:
           method: oidc
           identity-id: 303d8463-c07e-4e2a-bf0e-729517236b84
-          domain: https://infisical.haiku.host
+          domain: ${{ secrets.INFISICAL_DOMAIN }}
           project-slug: nexus-registry-hosts
           env-slug: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
           secret-path: /
@@ -247,7 +247,7 @@ jobs:
             --network java-chat-ci_default \
             --publish 8085:8085 \
             --env OPENAI_API_KEY=ci-smoke-token \
-            --env OPENAI_BASE_URL=https://api.llm-gateway.iocloudhost.net/v1 \
+            --env OPENAI_BASE_URL=https://gateway.example.com/v1 \
             --env OPENAI_MODEL=claude-haiku-5-5 \
             --env APP_LOCAL_EMBEDDING_ENABLED=true \
             --env SPRING_PROFILES_ACTIVE=ci \
@@ -323,7 +323,7 @@ jobs:
           if docker run --name java-chat-ci-runtime-name-conflict \
             --network java-chat-ci_default \
             --env OPENAI_API_KEY=ci-smoke-token \
-            --env OPENAI_BASE_URL=https://api.llm-gateway.iocloudhost.net/v1 \
+            --env OPENAI_BASE_URL=https://gateway.example.com/v1 \
             --env OPENAI_MODEL=claude-haiku-5-5 \
             --env APP_LOCAL_EMBEDDING_ENABLED=true \
             --env SPRING_PROFILES_ACTIVE=ci \

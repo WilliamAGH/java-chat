@@ -32,7 +32,7 @@ jobs:
         with:
           method: oidc
           identity-id: 303d8463-c07e-4e2a-bf0e-729517236b84
-          domain: https://infisical.haiku.host
+          domain: ${{ secrets.INFISICAL_DOMAIN }}
           project-slug: nexus-registry-hosts
           env-slug: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
           secret-path: /

@@ -18,7 +18,7 @@ import org.springframework.context.annotation.Import;
  */
 class EmbeddingConfigStartupTest {
     private static final String TEST_API_KEY = "test-embedding-api-key";
-    private static final String TEST_SHARED_GATEWAY_BASE_URL = "https://api.llm-gateway.iocloudhost.net/v1";
+    private static final String TEST_SHARED_GATEWAY_BASE_URL = "https://gateway.example.com/v1";
     private static final String TEST_EMBEDDING_MODEL = "qwen/qwen3-embedding-4b";
     private static final int TEST_EMBEDDING_DIMENSIONS = 2_560;
     private static final int TEST_LIVE_MAX_CONCURRENT_REQUESTS = 8;

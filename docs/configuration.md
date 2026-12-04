@@ -18,7 +18,7 @@ surfaced; Java Chat has no alternate chat provider.
 Common variables:
 
 - `OPENAI_API_KEY` (shared-gateway auth)
-- `OPENAI_BASE_URL` (`https://api.llm-gateway.iocloudhost.net/v1` for Java Chat deployments)
+- `OPENAI_BASE_URL` (required HTTP or HTTPS gateway base URL; set in Dokploy for development and production)
 - `OPENAI_MODEL` (non-blank gateway chat alias; default `claude-haiku-5-5`)
 - `OPENAI_STREAMING_REQUEST_TIMEOUT_SECONDS` (default `90`; bounds the complete SDK call and the visible-output deadline, which shares this same budget)
 
@@ -26,11 +26,11 @@ Non-secret generation policy is owned by `app.llm` in `application.properties`: 
 
 ### Shared LLM gateway
 
-Configure chat through the shared gateway with:
+Set the URL and credential for your gateway. Replace the example URL before use:
 
 ```dotenv
 OPENAI_API_KEY=lgw-...
-OPENAI_BASE_URL=https://api.llm-gateway.iocloudhost.net/v1
+OPENAI_BASE_URL=https://gateway.example.com/v1
 # Default; any non-blank gateway alias is supported.
 OPENAI_MODEL=claude-haiku-5-5
 ```

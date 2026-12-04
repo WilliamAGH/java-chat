@@ -67,7 +67,7 @@ import reactor.test.StepVerifier;
  */
 class OpenAIStreamingServiceTest {
     private static final String CONFIGURED_PROVIDER_API_KEY = "configured-provider-api-key";
-    private static final String OPENAI_BASE_URL = "https://api.llm-gateway.iocloudhost.net/v1";
+    private static final String OPENAI_BASE_URL = "https://gateway.example.com/v1";
     private static final long CONFIGURED_PROVIDER_BACKOFF_SECONDS = 600L;
     private static final int TEST_COMPLETION_OUTPUT_TOKEN_BUDGET = 768;
     private static final String INVISIBLE_PROVIDER_DELTA = " \t\u061C\u202E\u2066\uDB40\uDC01";
