@@ -33,17 +33,18 @@ class OpenAiSdkUrlNormalizerTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {
-        "gateway.example.com/v1",
-        "https:///v1",
-        "https://gateway example.com/v1",
-        "ftp://gateway.example.com/v1",
-        "https://gateway.example.com:65536/v1",
-        "https://gateway.example.com/v2",
-        "https://user:password@gateway.example.com/v1",
-        "https://gateway.example.com/v1?option=test",
-        "https://gateway.example.com/v1#fragment"
-    })
+    @ValueSource(
+            strings = {
+                "gateway.example.com/v1",
+                "https:///v1",
+                "https://gateway example.com/v1",
+                "ftp://gateway.example.com/v1",
+                "https://gateway.example.com:65536/v1",
+                "https://gateway.example.com/v2",
+                "https://user:password@gateway.example.com/v1",
+                "https://gateway.example.com/v1?option=test",
+                "https://gateway.example.com/v1#fragment"
+            })
     void rejectsInvalidGatewayBaseUrl(String configuredUrl) {
         assertThrows(IllegalStateException.class, () -> OpenAiSdkUrlNormalizer.normalize(configuredUrl));
     }

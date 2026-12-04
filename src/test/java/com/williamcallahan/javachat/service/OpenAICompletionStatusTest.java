@@ -129,7 +129,9 @@ class OpenAICompletionStatusTest {
         OpenAIStreamingService streamingService = configuredStreamingService(rateLimitService, meterRegistry);
         ReflectionTestUtils.setField(streamingService, "openaiApiKey", "wire-test-api-key");
         ReflectionTestUtils.setField(
-                streamingService, "openaiBaseUrl", "http://127.0.0.1:" + gatewayServer.getAddress().getPort() + "/v1");
+                streamingService,
+                "openaiBaseUrl",
+                "http://127.0.0.1:" + gatewayServer.getAddress().getPort() + "/v1");
         ReflectionTestUtils.setField(streamingService, "llmGatewayTier", requestTier);
         gatewayServer.start();
         try {
