@@ -14,7 +14,9 @@ import org.springframework.boot.autoconfigure.security.oauth2.resource.OAuth2Res
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
+import org.springframework.security.config.ObjectPostProcessor;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -26,6 +28,8 @@ import org.springframework.security.oauth2.server.resource.web.authentication.Be
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
+import org.springframework.security.web.header.HeaderWriterFilter;
+import org.springframework.security.web.header.writers.CacheControlHeadersWriter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -119,6 +123,9 @@ public class SecurityConfig {
         csrfTokenRepository.setCookieCustomizer(csrfCookie -> csrfCookie.sameSite("Lax"));
         CsrfTokenRequestAttributeHandler requestHandler = new CsrfTokenRequestAttributeHandler();
         CsrfAccessDeniedHandler accessDeniedHandler = new CsrfAccessDeniedHandler(objectMapper);
+        // Application and static resource responses must be able to supply their own cache policy.
+        HeaderWriterFilter responseCacheDefaults = new HeaderWriterFilter(List.of(new CacheControlHeadersWriter()));
+        responseCacheDefaults.setBeanName("responseCacheDefaults");
 
         http.cors(c -> c.configurationSource(corsConfigurationSource))
                 .csrf(csrf -> csrf.csrfTokenRepository(csrfTokenRepository)
@@ -152,7 +159,17 @@ public class SecurityConfig {
                 // and enforce the per-profile Content-Security-Policy on every response.
                 .headers(headers -> headers.frameOptions(frameOptions -> frameOptions.sameOrigin())
                         .contentSecurityPolicy(contentSecurityPolicy ->
-                                contentSecurityPolicy.policyDirectives(appProperties.getContentSecurityPolicy())))
+                                contentSecurityPolicy.policyDirectives(appProperties.getContentSecurityPolicy()))
+                        .cacheControl(HeadersConfigurer.CacheControlConfig::disable)
+                        .withObjectPostProcessor(new ObjectPostProcessor<HeaderWriterFilter>() {
+                            @Override
+                            public <T extends HeaderWriterFilter> T postProcess(T headerWriterFilter) {
+                                // Otherwise the request thread can add headers while an SSE writer commits them.
+                                headerWriterFilter.setShouldWriteHeadersEagerly(true);
+                                return headerWriterFilter;
+                            }
+                        }))
+                .addFilterAfter(responseCacheDefaults, HeaderWriterFilter.class)
                 .httpBasic(b -> b.disable())
                 .formLogin(f -> f.disable())
                 .addFilterBefore(
