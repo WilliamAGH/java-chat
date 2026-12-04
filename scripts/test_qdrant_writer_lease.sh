@@ -137,7 +137,7 @@ if bash --noprofile --norc -c '
 fi
 
 legacy_inheritance_root="$TEST_WORK_DIRECTORY/legacy-inheritance"
-mkdir "$legacy_inheritance_root"
+mkdir -m 0700 "$legacy_inheritance_root"
 if ! bash --noprofile --norc -c '
     set -euo pipefail
     exec 8>> "$2/qdrant-writer.lock"

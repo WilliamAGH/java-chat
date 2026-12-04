@@ -64,7 +64,7 @@ desktop:
 		-configuration Debug \
 		-destination 'platform=macOS,arch=arm64' \
 		-derivedDataPath desktopApp/build \
-		build CODE_SIGNING_ALLOWED=NO ENABLE_DEBUG_DYLIB=NO
+		build CODE_SIGNING_ALLOWED=NO ENABLE_DEBUG_DYLIB=NO COMPILER_INDEX_STORE_ENABLE=NO
 
 desktop-test:
 	aventure-compute run --lane java-chat:native-desktop-test-build --weight 8 -- \
@@ -74,7 +74,7 @@ desktop-test:
 			-configuration Debug \
 			-destination 'platform=macOS,arch=arm64' \
 			-derivedDataPath desktopApp/build-test \
-			build-for-testing CODE_SIGNING_ALLOWED=NO ENABLE_DEBUG_DYLIB=NO
+			build-for-testing CODE_SIGNING_ALLOWED=NO ENABLE_DEBUG_DYLIB=NO COMPILER_INDEX_STORE_ENABLE=NO
 	aventure-compute run --lane java-chat:native-desktop-test --weight 2 -- \
 		xcodebuild \
 			-project desktopApp/JavaChatDesktop.xcodeproj \
@@ -162,7 +162,7 @@ ios:
 		-configuration Debug \
 		-destination 'generic/platform=iOS Simulator' \
 		-derivedDataPath iosApp/build \
-		build CODE_SIGNING_ALLOWED=NO ENABLE_DEBUG_DYLIB=NO ARCHS=arm64
+		build CODE_SIGNING_ALLOWED=NO ENABLE_DEBUG_DYLIB=NO ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO
 
 ios-test:
 	@test -n "$(IOS_SIMULATOR_ID)" || \
@@ -175,7 +175,7 @@ ios-test:
 			-configuration Debug \
 			-destination 'platform=iOS Simulator,id=$(IOS_SIMULATOR_ID)' \
 			-derivedDataPath iosApp/build-test \
-			build-for-testing CODE_SIGNING_ALLOWED=NO ENABLE_DEBUG_DYLIB=NO
+			build-for-testing CODE_SIGNING_ALLOWED=NO ENABLE_DEBUG_DYLIB=NO COMPILER_INDEX_STORE_ENABLE=NO
 	@set -e; \
 		mkdir -p iosApp/build-test/receipts; \
 		receipt_dir="$$(mktemp -d "$$PWD/iosApp/build-test/receipts/ios-test.XXXXXX")"; \
