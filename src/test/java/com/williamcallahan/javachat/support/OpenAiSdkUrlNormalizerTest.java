@@ -13,44 +13,38 @@ import org.junit.jupiter.params.provider.ValueSource;
  */
 class OpenAiSdkUrlNormalizerTest {
 
-    @ParameterizedTest(name = "normalize(\"{0}\") = \"{1}\"")
-    @CsvSource({
-        // Gateway URL: already has /v1, unchanged
-        "https://api.llm-gateway.iocloudhost.net/v1, https://api.llm-gateway.iocloudhost.net/v1",
-
-        // Trailing slash stripped
-        "https://api.llm-gateway.iocloudhost.net/v1/, https://api.llm-gateway.iocloudhost.net/v1",
-
-        // Version suffix appended for the canonical gateway host
-        "https://api.llm-gateway.iocloudhost.net, https://api.llm-gateway.iocloudhost.net/v1"
-    })
-    void normalizeHandlesVariousFormats(String input, String expected) {
-        assertEquals(expected, OpenAiSdkUrlNormalizer.normalize(input));
-    }
-
     @ParameterizedTest
-    @ValueSource(strings = {"  https://api.llm-gateway.iocloudhost.net/v1  "})
-    void normalizeTrimsWhitespace(String input) {
-        assertEquals("https://api.llm-gateway.iocloudhost.net/v1", OpenAiSdkUrlNormalizer.normalize(input));
+    @CsvSource({
+        "https://gateway.example.com/v1, https://gateway.example.com/v1",
+        "'  https://gateway.example.com/v1/  ', https://gateway.example.com/v1",
+        "https://gateway.example.com, https://gateway.example.com/v1",
+        "https://gateway.example.com/embeddings, https://gateway.example.com/v1",
+        "http://192.0.2.10:8080/llm/v1/embeddings/, http://192.0.2.10:8080/llm/v1"
+    })
+    void normalizesConfiguredGateway(String configuredUrl, String expectedBaseUrl) {
+        assertEquals(expectedBaseUrl, OpenAiSdkUrlNormalizer.normalize(configuredUrl));
     }
 
     @ParameterizedTest
     @NullAndEmptySource
     @ValueSource(strings = {"   "})
-    void normalizeThrowsOnNullOrBlank(String input) {
-        IllegalStateException ex =
-                assertThrows(IllegalStateException.class, () -> OpenAiSdkUrlNormalizer.normalize(input));
-        assertEquals("OpenAI SDK base URL is not configured", ex.getMessage());
+    void rejectsMissingGateway(String configuredUrl) {
+        assertThrows(IllegalStateException.class, () -> OpenAiSdkUrlNormalizer.normalize(configuredUrl));
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"https://api.openai.com", "https://api.openai.com/v1", "https://gateway.example/v1"})
-    void normalizeRejectsAnyEndpointOtherThanTheSharedGateway(String input) {
-        IllegalStateException configurationFailure =
-                assertThrows(IllegalStateException.class, () -> OpenAiSdkUrlNormalizer.normalize(input));
-
-        assertEquals(
-                "OPENAI_BASE_URL must be https://api.llm-gateway.iocloudhost.net/v1",
-                configurationFailure.getMessage());
+    @ValueSource(strings = {
+        "gateway.example.com/v1",
+        "https:///v1",
+        "https://gateway example.com/v1",
+        "ftp://gateway.example.com/v1",
+        "https://gateway.example.com:65536/v1",
+        "https://gateway.example.com/v2",
+        "https://user:password@gateway.example.com/v1",
+        "https://gateway.example.com/v1?option=test",
+        "https://gateway.example.com/v1#fragment"
+    })
+    void rejectsInvalidGatewayBaseUrl(String configuredUrl) {
+        assertThrows(IllegalStateException.class, () -> OpenAiSdkUrlNormalizer.normalize(configuredUrl));
     }
 }

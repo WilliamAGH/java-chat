@@ -1,56 +1,60 @@
 package com.williamcallahan.javachat.support;
 
-/**
- * Normalizes base URLs for the OpenAI Java SDK.
- *
- * <p>The SDK expects base URLs to end with the API version prefix (e.g., /v1)
- * and does not accept an embedding endpoint suffix as its base URL.</p>
- */
+import java.net.URI;
+import java.net.URISyntaxException;
+
+/** Validates gateway URLs before the OpenAI Java SDK appends resource paths. */
 public final class OpenAiSdkUrlNormalizer {
 
     private static final String TRAILING_SLASH = "/";
     private static final String V1_SUFFIX = "/v1";
     private static final String EMBEDDINGS_SUFFIX = "/embeddings";
-    private static final String V1_EMBEDDINGS_SUFFIX = V1_SUFFIX + EMBEDDINGS_SUFFIX;
-    private static final String SHARED_LLM_GATEWAY_BASE_URL = "https://api.llm-gateway.iocloudhost.net/v1";
+    private static final int MAX_HTTP_PORT = 65_535;
+    private static final String INVALID_BASE_URL_MESSAGE =
+            "OPENAI_BASE_URL must be an HTTP or HTTPS API base URL ending in /v1, without credentials, a query, or a fragment";
 
     private OpenAiSdkUrlNormalizer() {}
 
     /**
-     * Normalizes a base URL for the OpenAI Java SDK.
+     * Normalizes the configured gateway URL to a base URL ending in {@code /v1}.
      *
-     * @param baseUrl raw base URL from configuration
-     * @return normalized URL suitable for OpenAIOkHttpClient.builder().baseUrl()
-     * @throws IllegalStateException if baseUrl is null or blank
+     * @throws IllegalStateException if the URL is missing or invalid
      */
     public static String normalize(String baseUrl) {
         if (baseUrl == null || baseUrl.isBlank()) {
             throw new IllegalStateException("OpenAI SDK base URL is not configured");
         }
-        String trimmedBaseUrl = baseUrl.trim();
-        String normalizedBaseUrl = normalizeInternal(trimmedBaseUrl);
-        requireGatewayEndpoint(normalizedBaseUrl);
-        return normalizedBaseUrl;
-    }
 
-    private static void requireGatewayEndpoint(String baseUrl) {
-        if (!SHARED_LLM_GATEWAY_BASE_URL.equals(baseUrl)) {
-            throw new IllegalStateException("OPENAI_BASE_URL must be https://api.llm-gateway.iocloudhost.net/v1");
+        URI gatewayUri;
+        try {
+            gatewayUri = new URI(baseUrl.strip());
+        } catch (URISyntaxException exception) {
+            // The parser's message includes the untrusted URL, which may contain credentials.
+            throw new IllegalStateException(INVALID_BASE_URL_MESSAGE);
         }
-    }
+        String scheme = gatewayUri.getScheme();
+        if (!("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))
+                || gatewayUri.getHost() == null
+                || gatewayUri.getPort() == 0
+                || gatewayUri.getPort() > MAX_HTTP_PORT
+                || gatewayUri.getRawUserInfo() != null
+                || gatewayUri.getRawQuery() != null
+                || gatewayUri.getRawFragment() != null) {
+            throw new IllegalStateException(INVALID_BASE_URL_MESSAGE);
+        }
 
-    private static String normalizeInternal(String trimmed) {
-        if (trimmed.endsWith(TRAILING_SLASH)) {
-            trimmed = trimmed.substring(0, trimmed.length() - TRAILING_SLASH.length());
+        String apiPath = gatewayUri.getRawPath();
+        if (apiPath.endsWith(TRAILING_SLASH)) {
+            apiPath = apiPath.substring(0, apiPath.length() - TRAILING_SLASH.length());
         }
-        if (trimmed.endsWith(V1_EMBEDDINGS_SUFFIX)) {
-            trimmed = trimmed.substring(0, trimmed.length() - EMBEDDINGS_SUFFIX.length());
-        } else if (trimmed.endsWith(EMBEDDINGS_SUFFIX)) {
-            trimmed = trimmed.substring(0, trimmed.length() - EMBEDDINGS_SUFFIX.length());
+        if (apiPath.endsWith(EMBEDDINGS_SUFFIX)) {
+            apiPath = apiPath.substring(0, apiPath.length() - EMBEDDINGS_SUFFIX.length());
         }
-        if (trimmed.endsWith(V1_SUFFIX)) {
-            return trimmed;
+        if (apiPath.isEmpty()) {
+            apiPath = V1_SUFFIX;
+        } else if (!apiPath.endsWith(V1_SUFFIX)) {
+            throw new IllegalStateException(INVALID_BASE_URL_MESSAGE);
         }
-        return trimmed + V1_SUFFIX;
+        return scheme + "://" + gatewayUri.getRawAuthority() + apiPath;
     }
 }
