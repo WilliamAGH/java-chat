@@ -16,6 +16,7 @@ import ch.qos.logback.classic.Logger;
 import com.williamcallahan.javachat.config.QdrantHealthIndicator;
 import com.williamcallahan.javachat.service.EmbeddingClient;
 import com.williamcallahan.javachat.service.EmbeddingModelKeepAlive;
+import com.williamcallahan.javachat.service.EmbeddingModelKeepAliveScheduler;
 import com.williamcallahan.javachat.service.EmbeddingServiceUnavailableException;
 import com.williamcallahan.javachat.service.ExternalServiceHealth;
 import com.williamcallahan.javachat.support.logging.ExpectedLogEvents;
@@ -81,6 +82,9 @@ class JavaChatApplicationTests {
     @MockitoBean
     QdrantClient qdrantClient;
 
+    @MockitoBean
+    EmbeddingModelKeepAliveScheduler embeddingModelKeepAliveScheduler;
+
     @Autowired
     EmbeddingModelKeepAlive embeddingModelKeepAlive;
 
@@ -133,6 +137,7 @@ class JavaChatApplicationTests {
 
     @Test
     void qdrantFailureBlocksReadinessAndAllDependencyFailuresRemainObservable() throws Exception {
+        embeddingModelKeepAlive.keepEmbeddingModelWarm();
         assertEquals(Status.DOWN, embeddingModelKeepAlive.health().getStatus());
         assertEquals(Status.DOWN, qdrantHealthIndicator.health().getStatus());
         mockMvc.perform(get("/actuator/health/readiness")).andExpect(status().isServiceUnavailable());
