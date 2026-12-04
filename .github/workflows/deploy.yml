@@ -6,18 +6,6 @@ on:
       image-name:
         required: true
         type: string
-    secrets:
-      registry-username:
-        required: true
-      registry-password:
-        required: true
-      dokploy-url:
-        required: true
-      dokploy-host:
-        required: true
-      # The selected deployment environment supplies this; the caller does not pass it.
-      DOKPLOY_RELEASE_KEY:
-        required: false
 
 jobs:
   deploy:
@@ -62,8 +50,8 @@ jobs:
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ${{ env.IMAGE_REGISTRY }}
-          username: ${{ secrets.registry-username }}
-          password: ${{ secrets.registry-password }}
+          username: ${{ secrets.REGISTRY_USERNAME }}
+          password: ${{ secrets.REGISTRY_PASSWORD }}
 
       - name: Publish multi-platform image index
         id: index
@@ -104,9 +92,9 @@ jobs:
 
       - name: Deploy image digest to Dokploy
         env:
-          DOKPLOY_URL: ${{ secrets.dokploy-url }}
+          DOKPLOY_URL: ${{ secrets.DOKPLOY_URL }}
           DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_RELEASE_KEY }}
-          DOKPLOY_TAILNET_HOST: ${{ secrets.dokploy-host }}
+          DOKPLOY_TAILNET_HOST: ${{ secrets.DOKPLOY_TAILNET_HOST }}
           DOKPLOY_APPLICATION_ID: ${{ vars.DOKPLOY_APPLICATION_ID }}
           DOKPLOY_REGISTRY_ID: ${{ vars.DOKPLOY_REGISTRY_ID }}
           IMAGE_REFERENCE: ${{ steps.index.outputs.reference }}
