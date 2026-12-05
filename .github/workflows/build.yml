@@ -190,6 +190,7 @@ jobs:
           method: oidc
           identity-id: 303d8463-c07e-4e2a-bf0e-729517236b84
           domain: ${{ secrets.INFISICAL_DOMAIN }}
+          extra-headers: ${{ secrets.INFISICAL_CLOUDFLARE_ACCESS_HEADERS }}
           project-slug: nexus-registry-hosts
           env-slug: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
           secret-path: /
