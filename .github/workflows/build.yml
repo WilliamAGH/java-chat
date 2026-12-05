@@ -261,7 +261,7 @@ jobs:
           node_name_marker="${RUNNER_TEMP}/node-name"
           printf 'ci-smoke' >"$node_name_marker"
           chmod 0444 "$node_name_marker"
-          docker run --detach --rm \
+          docker run --detach \
             --volume "${node_name_marker}:/run/aventure/node-name:ro" \
             --name java-chat-ci-smoke \
             --network java-chat-ci_default \
@@ -365,7 +365,7 @@ jobs:
         run: |
           docker rm --force java-chat-ci-runtime-name-conflict >/dev/null 2>&1 || true
           if docker container inspect java-chat-ci-smoke >/dev/null 2>&1; then
-            docker stop java-chat-ci-smoke
+            docker rm --force java-chat-ci-smoke
           fi
           docker compose \
             --project-name java-chat-ci \
