@@ -53,6 +53,7 @@ import tools.jackson.databind.node.ObjectNode;
 /** Verifies non-streaming Responses status controls text extraction and provider accounting. */
 class OpenAICompletionStatusTest {
     private static final long CONFIGURED_PROVIDER_BACKOFF_SECONDS = 600L;
+    private static final long STREAMING_REQUEST_TIMEOUT_SECONDS = 90L;
     private static final int TEST_COMPLETION_OUTPUT_TOKEN_BUDGET = 768;
     private static final int EXPECTED_PROVIDER_REQUEST_COUNT_AFTER_READMISSION = 2;
     private static final String VISIBLE_COMPLETION = "Visible completion";
@@ -133,6 +134,10 @@ class OpenAICompletionStatusTest {
                 "openaiBaseUrl",
                 "http://127.0.0.1:" + gatewayServer.getAddress().getPort() + "/v1");
         ReflectionTestUtils.setField(streamingService, "llmGatewayTier", requestTier);
+        // The unset field is 0, which the service floors to a 1 s visible-output deadline that
+        // trips under host load; the wire test must carry the production default budget.
+        ReflectionTestUtils.setField(
+                streamingService, "streamingRequestTimeoutSeconds", STREAMING_REQUEST_TIMEOUT_SECONDS);
         gatewayServer.start();
         try {
             streamingService.initializeClient();
