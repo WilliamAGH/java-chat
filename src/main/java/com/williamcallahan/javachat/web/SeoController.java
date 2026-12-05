@@ -1,6 +1,5 @@
 package com.williamcallahan.javachat.web;
 
-import com.fasterxml.jackson.core.io.JsonStringEncoder;
 import jakarta.annotation.security.PermitAll;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
@@ -20,6 +19,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.core.io.JsonStringEncoder;
 
 /**
  * Controller to serve the Single Page Application (SPA) index.html with server-side rendered SEO metadata.
@@ -205,7 +205,7 @@ public class SeoController {
 
     private String escapeJson(String input) {
         Objects.requireNonNull(input, "input must not be null");
-        return new String(JsonStringEncoder.getInstance().quoteAsString(input));
+        return new String(JsonStringEncoder.getInstance().quoteAsCharArray(input));
     }
 
     private record PageMetadata(String title, String description, String imagePath) {}

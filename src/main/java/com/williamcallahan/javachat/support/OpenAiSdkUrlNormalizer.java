@@ -12,6 +12,7 @@ public final class OpenAiSdkUrlNormalizer {
     private static final String EMBEDDINGS_SUFFIX = "/embeddings";
     private static final int MAX_HTTP_PORT = 65_535;
     private static final int IPV4_OCTET_COUNT = 4;
+    private static final int IPV4_OCTET_MAX_DIGITS = 3;
     private static final int MAX_IPV4_OCTET = 255;
     private static final String INVALID_BASE_URL_MESSAGE =
             "OPENAI_BASE_URL must be an HTTPS API base URL (or HTTP numeric loopback) ending in /v1, without credentials, a query, a fragment, or dot segments";
@@ -96,7 +97,7 @@ public final class OpenAiSdkUrlNormalizer {
     }
 
     private static boolean isDecimalOctet(String octet) {
-        if (octet.isEmpty() || octet.length() > 3) {
+        if (octet.isEmpty() || octet.length() > IPV4_OCTET_MAX_DIGITS) {
             return false;
         }
         if (octet.length() > 1 && octet.charAt(0) == '0') {

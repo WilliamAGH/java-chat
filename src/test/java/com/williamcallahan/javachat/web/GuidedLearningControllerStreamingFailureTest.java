@@ -27,8 +27,6 @@ import static org.mockito.Mockito.when;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.williamcallahan.javachat.config.AppProperties;
 import com.williamcallahan.javachat.domain.prompt.StructuredPrompt;
 import com.williamcallahan.javachat.model.GuidedLesson;
@@ -59,6 +57,8 @@ import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.mock.web.MockHttpServletResponse;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 /** Verifies guided stream boundaries keep failure diagnostics internal without duplicating terminal alerts. */
 @JsonTest
@@ -104,7 +104,7 @@ class GuidedLearningControllerStreamingFailureTest {
     }
 
     @Test
-    void guidedChatKeepsTerminalExceptionTypeOutOfRetryableClientError() throws JsonProcessingException {
+    void guidedChatKeepsTerminalExceptionTypeOutOfRetryableClientError() throws JacksonException {
         ReportedTerminalStreamingFailure terminalFailure = terminalFailure();
         when(streamingService.canAttemptRequest()).thenReturn(true);
         when(streamingService.isAvailable()).thenReturn(true);
@@ -143,7 +143,7 @@ class GuidedLearningControllerStreamingFailureTest {
     }
 
     @Test
-    void configuredProviderCooldownUsesTheSharedRetryableClientError() throws JsonProcessingException {
+    void configuredProviderCooldownUsesTheSharedRetryableClientError() throws JacksonException {
         ConfiguredProviderTemporarilyUnavailableException configuredProviderFailure =
                 new ConfiguredProviderTemporarilyUnavailableException(RateLimitService.ApiProvider.OPENAI);
         ReportedTerminalStreamingFailure terminalFailure =
@@ -205,7 +205,7 @@ class GuidedLearningControllerStreamingFailureTest {
     }
 
     @Test
-    void providerCooldownEmitsPreparationStatusBeforeTheRetryableAdmissionError() throws JsonProcessingException {
+    void providerCooldownEmitsPreparationStatusBeforeTheRetryableAdmissionError() throws JacksonException {
         when(streamingService.isAvailable()).thenReturn(true);
         when(streamingService.canAttemptRequest()).thenReturn(false);
         MockHttpServletResponse streamingResponse = new MockHttpServletResponse();
@@ -242,7 +242,7 @@ class GuidedLearningControllerStreamingFailureTest {
     }
 
     @Test
-    void wrappedLocalEmbeddingSocketDeadlineUsesTheRetrievalTimeoutContract() throws JsonProcessingException {
+    void wrappedLocalEmbeddingSocketDeadlineUsesTheRetrievalTimeoutContract() throws JacksonException {
         TimeoutException embeddingTimeout = new TimeoutException("embedding request deadline");
         embeddingTimeout.initCause(new SocketTimeoutException("read timed out"));
         EmbeddingServiceTemporarilyUnavailableException embeddingDeadlineFailure =
@@ -304,7 +304,7 @@ class GuidedLearningControllerStreamingFailureTest {
     }
 
     @Test
-    void guidedChatKeepsNonTerminalExceptionTypeInStructuredLogOnly() throws JsonProcessingException {
+    void guidedChatKeepsNonTerminalExceptionTypeInStructuredLogOnly() throws JacksonException {
         IllegalStateException upstreamFailure = new IllegalStateException(UPSTREAM_SECRET_MESSAGE);
         when(streamingService.canAttemptRequest()).thenReturn(true);
         when(streamingService.isAvailable()).thenReturn(true);

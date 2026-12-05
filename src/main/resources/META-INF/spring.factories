@@ -1,2 +1,2 @@
-org.springframework.boot.env.EnvironmentPostProcessor=com.williamcallahan.javachat.config.PortInitializer
+org.springframework.boot.EnvironmentPostProcessor=com.williamcallahan.javachat.config.PortInitializer
 

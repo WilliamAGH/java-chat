@@ -3,7 +3,6 @@ package com.williamcallahan.javachat.service.ingestion;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.williamcallahan.javachat.application.ingestion.IngestionAlreadyRunningException;
 import com.williamcallahan.javachat.domain.ingestion.IngestionBacklogStatus;
 import com.williamcallahan.javachat.service.LocalStoreService;
@@ -17,6 +16,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.test.util.ReflectionTestUtils;
+import tools.jackson.databind.ObjectMapper;
 
 /** Verifies durable local-ingestion progress and cross-process run ownership. */
 class LocalIngestionRunStoreTest {
@@ -207,7 +207,7 @@ class LocalIngestionRunStoreTest {
         }
 
         @Override
-        public <T> T readValue(File checkpointFile, Class<T> checkpointType) throws IOException {
+        public <T> T readValue(File checkpointFile, Class<T> checkpointType) {
             if (checkpointReadCount.incrementAndGet() == ABANDONED_LOCK_RE_READ_SEQUENCE) {
                 ownerCompletion.get().run();
             }

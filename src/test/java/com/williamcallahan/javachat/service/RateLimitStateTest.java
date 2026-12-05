@@ -6,8 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
@@ -29,6 +27,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Verifies rate-limit counters and backoff state transitions.
@@ -51,7 +50,6 @@ class RateLimitStateTest {
     @BeforeEach
     void setUp() {
         ObjectMapper objectMapper = new ObjectMapper();
-        objectMapper.registerModule(new JavaTimeModule());
         rateLimitState = new RateLimitState(objectMapper, stateDirectory.resolve("rate-limit-state.json"));
     }
 
@@ -69,7 +67,7 @@ class RateLimitStateTest {
         rateLimitState.recordSuccess(PROVIDER_NAME);
 
         Path stateFile = stateDirectory.resolve("rate-limit-state.json");
-        ObjectMapper verificationMapper = new ObjectMapper().registerModule(new JavaTimeModule());
+        ObjectMapper verificationMapper = new ObjectMapper();
         RateLimitState.PersistedState persistedState =
                 verificationMapper.readValue(stateFile.toFile(), RateLimitState.PersistedState.class);
 
@@ -88,7 +86,7 @@ class RateLimitStateTest {
     void persistenceFailureClosesProviderAdmission() throws IOException {
         Path directoryInsteadOfStateFile = stateDirectory.resolve("state-directory");
         Files.createDirectory(directoryInsteadOfStateFile);
-        ObjectMapper objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
+        ObjectMapper objectMapper = new ObjectMapper();
         RateLimitState failingRateLimitState = new RateLimitState(objectMapper, directoryInsteadOfStateFile);
 
         failingRateLimitState.recordRateLimit(PROVIDER_NAME, Instant.now().plusSeconds(60), "1m");
@@ -110,7 +108,7 @@ class RateLimitStateTest {
     void successfulPersistenceAfterFailureReopensUnrestrictedProviderAdmission() throws IOException {
         Path directoryInsteadOfStateFile = stateDirectory.resolve("state-directory");
         Files.createDirectory(directoryInsteadOfStateFile);
-        ObjectMapper objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
+        ObjectMapper objectMapper = new ObjectMapper();
         RateLimitState recoveringRateLimitState = new RateLimitState(objectMapper, directoryInsteadOfStateFile);
 
         recoveringRateLimitState.recordRateLimit(PROVIDER_NAME, Instant.now().plusSeconds(60), "1m");

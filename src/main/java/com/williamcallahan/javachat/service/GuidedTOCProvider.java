@@ -1,7 +1,5 @@
 package com.williamcallahan.javachat.service;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.williamcallahan.javachat.config.DocsSourceRegistry;
 import com.williamcallahan.javachat.model.GuidedLesson;
 import com.williamcallahan.javachat.support.AsciiTextNormalizer;
@@ -13,6 +11,8 @@ import java.util.Objects;
 import java.util.Optional;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Service;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Loads and caches guided lesson metadata from the classpath to support guided learning flows.
@@ -24,12 +24,12 @@ public class GuidedTOCProvider {
     private volatile boolean tocLoaded = false;
 
     /**
-     * Creates a TOC provider backed by a safely copied ObjectMapper instance.
+     * Creates a TOC provider backed by the immutable shared ObjectMapper.
      *
      * @param objectMapper configured ObjectMapper
      */
     public GuidedTOCProvider(ObjectMapper objectMapper) {
-        this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper").copy();
+        this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper");
     }
 
     @PostConstruct
@@ -58,7 +58,7 @@ public class GuidedTOCProvider {
             try (InputStream tocStream = tocResource.getInputStream()) {
                 List<GuidedLesson> loadedLessons = objectMapper
                         .readerFor(new TypeReference<List<GuidedLesson>>() {})
-                        .without(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                        .without(tools.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
                         .readValue(tocStream);
                 cachedLessons = immutableLessonSnapshots(projectOfficialSourceScopes(loadedLessons));
             }

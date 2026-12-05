@@ -5,14 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.williamcallahan.javachat.config.DocsSourceRegistry;
 import com.williamcallahan.javachat.model.GuidedLesson;
 import java.util.ArrayList;
@@ -28,6 +24,9 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentMatchers;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.json.JsonTest;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
 /** Verifies guided source references resolve into the public lesson contract. */
 @JsonTest
@@ -43,7 +42,7 @@ class GuidedTOCProviderTest {
     ObjectMapper objectMapper;
 
     @Test
-    void projectsOfficialSourceReferencesIntoThePublicDocSetContract() throws JsonProcessingException {
+    void projectsOfficialSourceReferencesIntoThePublicDocSetContract() throws JacksonException {
         GuidedLesson listedLesson = new GuidedTOCProvider(objectMapper)
                 .findBySlug(CANONICAL_SOURCE_REFERENCE_TEST_SLUG)
                 .orElseThrow();
@@ -90,9 +89,7 @@ class GuidedTOCProviderTest {
     @Test
     void loadsTocOnceAndReturnsDetachedSnapshotsToConcurrentCallers()
             throws ExecutionException, InterruptedException, TimeoutException {
-        ObjectMapper tocLoadingObjectMapper = spy(objectMapper.copy());
         ObjectMapper suppliedObjectMapper = spy(objectMapper);
-        doReturn(tocLoadingObjectMapper).when(suppliedObjectMapper).copy();
         GuidedTOCProvider tocProvider = new GuidedTOCProvider(suppliedObjectMapper);
         ExecutorService tocCallerExecutor = Executors.newFixedThreadPool(CONCURRENT_TOC_CALLER_COUNT);
         CyclicBarrier tocStartBarrier = new CyclicBarrier(CONCURRENT_TOC_CALLER_COUNT);
@@ -121,7 +118,7 @@ class GuidedTOCProviderTest {
                         callerSnapshot.stream().map(GuidedLesson::getSlug).toList());
             }
 
-            verify(tocLoadingObjectMapper, times(1)).readerFor(ArgumentMatchers.<TypeReference<?>>any());
+            verify(suppliedObjectMapper, times(1)).readerFor(ArgumentMatchers.<TypeReference<?>>any());
         } finally {
             tocCallerExecutor.shutdownNow();
         }

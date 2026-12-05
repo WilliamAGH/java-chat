@@ -6,8 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import io.netty.channel.ConnectTimeoutException;
@@ -24,8 +22,10 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.web.client.RestTemplateBuilder;
 import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClient;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Verifies local embedding batching and dimension validation behavior.
@@ -66,7 +66,7 @@ class LocalEmbeddingClientTest {
 
         try {
             LocalEmbeddingClient localEmbeddingClient =
-                    new LocalEmbeddingClient(baseUrl, "local-model", 3, 2, new RestTemplateBuilder());
+                    new LocalEmbeddingClient(baseUrl, "local-model", 3, 2, RestClient.builder());
             List<float[]> embeddingVectors = localEmbeddingClient.embed(
                     LlmGatewayTier.Purpose.SEARCH_QUERY_EMBEDDING,
                     List.of("alpha", "beta", "gamma"),
@@ -100,7 +100,7 @@ class LocalEmbeddingClientTest {
 
         try {
             LocalEmbeddingClient localEmbeddingClient =
-                    new LocalEmbeddingClient(baseUrl, "local-model", 3, 8, new RestTemplateBuilder());
+                    new LocalEmbeddingClient(baseUrl, "local-model", 3, 8, RestClient.builder());
             EmbeddingServiceUnavailableException thrownException = assertThrows(
                     EmbeddingServiceUnavailableException.class,
                     () -> localEmbeddingClient.embed(
@@ -137,7 +137,7 @@ class LocalEmbeddingClientTest {
 
         try {
             LocalEmbeddingClient localEmbeddingClient =
-                    new LocalEmbeddingClient(baseUrl, "local-model", 3, 1, new RestTemplateBuilder());
+                    new LocalEmbeddingClient(baseUrl, "local-model", 3, 1, RestClient.builder());
 
             EmbeddingServiceTemporarilyUnavailableException deadlineFailure = assertTimeout(
                     DEADLINE_TEST_LIMIT,
@@ -176,7 +176,7 @@ class LocalEmbeddingClientTest {
 
         try {
             LocalEmbeddingClient localEmbeddingClient =
-                    new LocalEmbeddingClient(baseUrl, "local-model", 3, 1, new RestTemplateBuilder());
+                    new LocalEmbeddingClient(baseUrl, "local-model", 3, 1, RestClient.builder());
 
             EmbeddingServiceTemporarilyUnavailableException deadlineFailure = assertThrows(
                     EmbeddingServiceTemporarilyUnavailableException.class,
@@ -196,12 +196,12 @@ class LocalEmbeddingClientTest {
 
     @Test
     void preservesNonTimeoutLocalTransportFailuresWithoutDeadlineCause() {
-        RestTemplateBuilder failingRestTemplateBuilder = new RestTemplateBuilder()
-                .additionalCustomizers(restTemplate -> restTemplate.setRequestFactory((requestUri, requestMethod) -> {
+        RestClient.Builder failingRestClientBuilder = RestClient.builder()
+                .requestInterceptor((request, body, execution) -> {
                     throw new SocketException();
-                }));
-        LocalEmbeddingClient localEmbeddingClient = new LocalEmbeddingClient(
-                "http://local-embedding.test", "local-model", 3, 1, failingRestTemplateBuilder);
+                });
+        LocalEmbeddingClient localEmbeddingClient =
+                new LocalEmbeddingClient("http://local-embedding.test", "local-model", 3, 1, failingRestClientBuilder);
 
         EmbeddingServiceTemporarilyUnavailableException transportFailure = assertThrows(
                 EmbeddingServiceTemporarilyUnavailableException.class,
@@ -217,12 +217,12 @@ class LocalEmbeddingClientTest {
 
     @Test
     void reactorConnectTimeoutPreservesRetrievalTimeoutCause() {
-        RestTemplateBuilder timeoutRestTemplateBuilder = new RestTemplateBuilder()
-                .additionalCustomizers(restTemplate -> restTemplate.setRequestFactory((requestUri, requestMethod) -> {
+        RestClient.Builder timeoutRestClientBuilder = RestClient.builder()
+                .requestInterceptor((request, body, execution) -> {
                     throw new ConnectTimeoutException("connection timed out");
-                }));
-        LocalEmbeddingClient localEmbeddingClient = new LocalEmbeddingClient(
-                "http://local-embedding.test", "local-model", 3, 1, timeoutRestTemplateBuilder);
+                });
+        LocalEmbeddingClient localEmbeddingClient =
+                new LocalEmbeddingClient("http://local-embedding.test", "local-model", 3, 1, timeoutRestClientBuilder);
 
         EmbeddingServiceTemporarilyUnavailableException transportTimeout = assertThrows(
                 EmbeddingServiceTemporarilyUnavailableException.class,

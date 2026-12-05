@@ -100,12 +100,14 @@ deployment_id="$(dokploy_post application.deploy "$deploy_request" \
   | jq --exit-status --raw-output '.deploymentId | strings | select(length > 0)')"
 printf 'Submitted Dokploy deployment %s for %s\n' "$deployment_id" "$IMAGE_REFERENCE"
 
+# Each poll spends one request from the deploy key's daily Dokploy quota; at 5 s the
+# polls alone exhausted a 1000-request key in about a day of development deploys.
 deployment_status=""
-for _ in $(seq 1 120); do
+for _ in $(seq 1 30); do
   deployment_status="$(dokploy_get "deployment.all?applicationId=${DOKPLOY_APPLICATION_ID}" \
     | jq --raw-output --arg id "$deployment_id" '.[] | select(.deploymentId == $id) | .status')"
   [[ "$deployment_status" == "done" || "$deployment_status" == "error" ]] && break
-  sleep 5
+  sleep 20
 done
 if [[ "$deployment_status" != "done" ]]; then
   printf 'Dokploy deployment %s ended as %s\n' "$deployment_id" "${deployment_status:-missing}" >&2

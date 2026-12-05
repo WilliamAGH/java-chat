@@ -15,8 +15,6 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.williamcallahan.javachat.config.RequiredCredentialValidation;
 import com.williamcallahan.javachat.domain.prompt.StructuredPrompt;
 import com.williamcallahan.javachat.service.ChatMemoryService;
@@ -40,8 +38,8 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Answers;
 import org.reactivestreams.Subscription;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.reactive.AutoConfigureWebTestClient;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webtestclient.autoconfigure.AutoConfigureWebTestClient;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseCookie;
@@ -54,6 +52,8 @@ import org.springframework.test.web.reactive.server.WebTestClient;
 import reactor.core.publisher.BaseSubscriber;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 /** Verifies the embedded servlet server flushes chat admission before blocking preparation finishes. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -104,7 +104,7 @@ class ChatPreparationSseIntegrationTest {
     EmbeddingModelKeepAlive embeddingModelKeepAlive;
 
     @Test
-    void flushesPreparationEventWhileRetrievalRemainsBlocked() throws JsonProcessingException, InterruptedException {
+    void flushesPreparationEventWhileRetrievalRemainsBlocked() throws JacksonException, InterruptedException {
         CountDownLatch retrievalStarted = new CountDownLatch(1);
         CountDownLatch releaseRetrieval = new CountDownLatch(1);
         CountDownLatch retrievalFinished = new CountDownLatch(1);

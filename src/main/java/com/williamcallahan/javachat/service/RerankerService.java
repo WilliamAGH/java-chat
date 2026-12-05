@@ -1,13 +1,6 @@
 package com.williamcallahan.javachat.service;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.StreamReadFeature;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.cfg.CoercionAction;
-import com.fasterxml.jackson.databind.cfg.CoercionInputShape;
-import com.fasterxml.jackson.databind.type.LogicalType;
 import com.williamcallahan.javachat.config.AppProperties;
 import com.williamcallahan.javachat.domain.prompt.CompletionPrompt;
 import java.io.InterruptedIOException;
@@ -38,6 +31,14 @@ import org.springframework.ai.document.Document;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.stereotype.Service;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.StreamReadFeature;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.cfg.CoercionAction;
+import tools.jackson.databind.cfg.CoercionInputShape;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.type.LogicalType;
 
 /**
  * Selects and orders retrieved documents by relevance to the query using an LLM.
@@ -76,20 +77,20 @@ public class RerankerService {
      */
     public RerankerService(
             OpenAIStreamingService openAIStreamingService,
-            ObjectMapper objectMapper,
+            JsonMapper objectMapper,
             AppProperties appProperties,
             CacheManager cacheManager) {
         this.openAIStreamingService = Objects.requireNonNull(openAIStreamingService, "openAIStreamingService");
         this.mapper = Objects.requireNonNull(objectMapper, "objectMapper")
-                .copy()
-                .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION.mappedFeature());
+                .rebuild()
+                .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+                .withCoercionConfig(LogicalType.Integer, coercionConfig -> coercionConfig
+                        .setCoercion(CoercionInputShape.Float, CoercionAction.Fail)
+                        .setCoercion(CoercionInputShape.String, CoercionAction.Fail))
+                .build();
         CacheManager configuredCacheManager = Objects.requireNonNull(cacheManager, "cacheManager");
         this.rerankerCache =
                 Objects.requireNonNull(configuredCacheManager.getCache(RERANKER_CACHE_NAME), "rerankerCache");
-        this.mapper
-                .coercionConfigFor(LogicalType.Integer)
-                .setCoercion(CoercionInputShape.Float, CoercionAction.Fail)
-                .setCoercion(CoercionInputShape.String, CoercionAction.Fail);
         AppProperties configuredAppProperties = Objects.requireNonNull(appProperties, "appProperties");
         AppProperties.Llm llmConfiguration = configuredAppProperties.getLlm();
         this.rerankerTimeout = configuredAppProperties.getRag().getRerankerTimeout();
@@ -193,7 +194,7 @@ public class RerankerService {
         List<Document> reordered;
         try {
             reordered = parseRerankResponse(llmOutputOptional.get(), documents);
-        } catch (JsonProcessingException jsonException) {
+        } catch (JacksonException jsonException) {
             throw new RerankingFailureException("Reranking response parse failed", jsonException);
         }
 
@@ -386,8 +387,7 @@ public class RerankerService {
      * documents it judged relevant, most relevant first, so the parsed list may be a strict
      * subset of the source documents and may be empty when nothing is relevant.</p>
      */
-    private List<Document> parseRerankResponse(String llmOutput, List<Document> documents)
-            throws JsonProcessingException {
+    private List<Document> parseRerankResponse(String llmOutput, List<Document> documents) throws JacksonException {
         List<Document> reordered = new ArrayList<>();
         Set<Integer> includedDocumentIndices = new HashSet<>();
         RerankOrderResponse orderResponse = parseRerankOrderResponse(llmOutput);
@@ -410,7 +410,7 @@ public class RerankerService {
     }
 
     /** Parses the complete structured response without prose or fenced compatibility paths. */
-    private RerankOrderResponse parseRerankOrderResponse(String llmOutput) throws JsonProcessingException {
+    private RerankOrderResponse parseRerankOrderResponse(String llmOutput) throws JacksonException {
         if (llmOutput == null || llmOutput.isBlank()) {
             throw new RerankParsingException("Rerank response was empty");
         }
@@ -420,7 +420,7 @@ public class RerankerService {
                     .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
                     .forType(RerankOrderResponse.class)
                     .readValue(llmOutput);
-        } catch (JsonProcessingException jsonProcessingException) {
+        } catch (JacksonException jsonProcessingException) {
             throw new RerankParsingException("Failed to parse rerank JSON payload", jsonProcessingException);
         }
     }
@@ -493,7 +493,7 @@ public class RerankerService {
     /**
      * Signals that a rerank response could not be parsed into the expected JSON structure.
      */
-    private static final class RerankParsingException extends JsonProcessingException {
+    private static final class RerankParsingException extends JacksonException {
         private static final long serialVersionUID = 1L;
 
         private RerankParsingException(String message) {

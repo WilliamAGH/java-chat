@@ -16,13 +16,11 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.williamcallahan.javachat.service.EmbeddingClient;
 import com.williamcallahan.javachat.service.QdrantPayloadFieldSchema;
 import com.williamcallahan.javachat.support.logging.ExpectedLogEvents;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -30,14 +28,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.actuate.health.Status;
-import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.boot.health.contributor.Status;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.ResourceAccessException;
-import org.springframework.web.client.RestTemplate;
+import org.springframework.web.client.RestClient;
+import tools.jackson.databind.ObjectMapper;
 
 /** Verifies that Qdrant initialization separates confirmed absence from transport unavailability. */
 class QdrantIndexInitializerTest {
@@ -492,20 +490,18 @@ class QdrantIndexInitializerTest {
         EmbeddingClient embeddingClient = mock(EmbeddingClient.class);
         when(embeddingClient.modelName()).thenReturn("qwen/qwen3-embedding-4b");
         when(embeddingClient.dimensions()).thenReturn(EMBEDDING_DIMENSIONS);
-        AtomicReference<RestTemplate> initializedRestTemplate = new AtomicReference<>();
-        RestTemplateBuilder restTemplateBuilder =
-                new RestTemplateBuilder().additionalCustomizers(initializedRestTemplate::set);
-        QdrantIndexInitializer initializer = new QdrantIndexInitializer(
-                new QdrantRestConnection(new QdrantConnectionProperties("qdrant.test", configuredPort, false, "")),
-                appProperties,
-                restTemplateBuilder,
-                embeddingClient,
-                new ObjectMapper());
+        RestClient.Builder restClientBuilder = RestClient.builder();
         MockRestServiceServer.MockRestServiceServerBuilder qdrantServerBuilder =
-                MockRestServiceServer.bindTo(initializedRestTemplate.get());
+                MockRestServiceServer.bindTo(restClientBuilder);
         MockRestServiceServer qdrantServer = ignoreExpectationOrder
                 ? qdrantServerBuilder.ignoreExpectOrder(true).build()
                 : qdrantServerBuilder.build();
+        QdrantIndexInitializer initializer = new QdrantIndexInitializer(
+                new QdrantRestConnection(new QdrantConnectionProperties("qdrant.test", configuredPort, false, "")),
+                appProperties,
+                restClientBuilder.build(),
+                embeddingClient,
+                new ObjectMapper());
         return new InitializerHarness(
                 initializer,
                 qdrantServer,

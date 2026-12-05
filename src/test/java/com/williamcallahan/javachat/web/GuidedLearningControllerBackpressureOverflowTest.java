@@ -20,8 +20,6 @@ import static org.mockito.Mockito.when;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.williamcallahan.javachat.config.AppProperties;
 import com.williamcallahan.javachat.config.ReactorHooksConfig;
 import com.williamcallahan.javachat.domain.prompt.StructuredPrompt;
@@ -50,6 +48,8 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import reactor.core.Exceptions;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 /** Verifies guided-chat persistence is skipped when SSE backpressure terminates a partial answer. */
 @JsonTest
@@ -79,7 +79,7 @@ class GuidedLearningControllerBackpressureOverflowTest {
     }
 
     @Test
-    void streamBufferOverflowDoesNotPersistPartialGuidedAnswer() throws JsonProcessingException {
+    void streamBufferOverflowDoesNotPersistPartialGuidedAnswer() throws JacksonException {
         GuidedLearningService guidedLearningService = mock(GuidedLearningService.class);
         ChatMemoryService chatMemoryService = mock(ChatMemoryService.class);
         OpenAIStreamingService streamingService = mock(OpenAIStreamingService.class);

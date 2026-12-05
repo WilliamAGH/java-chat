@@ -3,12 +3,10 @@ package com.williamcallahan.javachat.web;
 import static com.williamcallahan.javachat.config.RetrievalAugmentationConfig.RESPONSE_PREPARATION_TIMEOUT;
 import static com.williamcallahan.javachat.web.SseConstants.*;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.ObjectWriter;
 import com.openai.errors.OpenAIServiceException;
 import com.williamcallahan.javachat.application.streaming.ReportedStreamingFailure;
 import com.williamcallahan.javachat.service.HybridSearchPartialFailureException;
+import com.williamcallahan.javachat.support.FailureCauseChain;
 import com.williamcallahan.javachat.support.StructuredLogValue;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -31,6 +29,9 @@ import org.springframework.stereotype.Component;
 import reactor.core.publisher.BufferOverflowStrategy;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectWriter;
 
 /**
  * Shared SSE support utilities for streaming controllers.
@@ -148,16 +149,10 @@ public class SseSupport {
                 .map(reportedFailure -> errorEvents.contextWrite(
                         streamContext -> streamContext.put(ReportedStreamingFailure.class, reportedFailure)))
                 .orElse(errorEvents);
-        Set<Throwable> inspectedFailures = Collections.newSetFromMap(new IdentityHashMap<>());
-        Throwable failureCause = searchFailure;
-        while (failureCause != null && inspectedFailures.add(failureCause)) {
-            if (failureCause instanceof OpenAIServiceException providerFailure) {
-                return correlatedErrors.contextWrite(
-                        streamContext -> streamContext.put(OpenAIServiceException.class, providerFailure));
-            }
-            failureCause = failureCause.getCause();
-        }
-        return correlatedErrors;
+        return FailureCauseChain.find(searchFailure, OpenAIServiceException.class)
+                .map(providerFailure -> correlatedErrors.contextWrite(
+                        streamContext -> streamContext.put(OpenAIServiceException.class, providerFailure)))
+                .orElse(correlatedErrors);
     }
 
     /**
@@ -238,7 +233,7 @@ public class SseSupport {
     public String jsonSerialize(Object objectToSerialize) {
         try {
             return jsonWriter.writeValueAsString(objectToSerialize);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Failed to serialize SSE data", e);
         }
     }
@@ -263,7 +258,7 @@ public class SseSupport {
         String errorJson;
         try {
             errorJson = jsonWriter.writeValueAsString(errorPayload);
-        } catch (JsonProcessingException serializationFailure) {
+        } catch (JacksonException serializationFailure) {
             log.error("Failed to serialize SSE error payload", serializationFailure);
             errorJson = ERROR_FALLBACK_JSON;
         }

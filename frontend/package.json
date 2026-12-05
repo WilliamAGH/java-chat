@@ -65,5 +65,11 @@
   },
   "engines": {
     "node": "24.22.1"
+  },
+  "allowScripts": {
+    "@ast-grep/cli@0.44.1": true,
+    "browser-tabs-lock": false,
+    "core-js": false,
+    "esbuild": false
   }
 }

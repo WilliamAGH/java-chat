@@ -30,8 +30,6 @@ import static org.mockito.Mockito.when;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.openai.core.http.Headers;
 import com.openai.errors.InternalServerException;
 import com.williamcallahan.javachat.application.streaming.ReportedStreamingFailure;
@@ -79,6 +77,8 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Operators;
 import reactor.test.StepVerifier;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 /** Verifies the chat request boundary does not duplicate the service-owned terminal stream alert. */
 @JsonTest
@@ -162,7 +162,7 @@ class ChatControllerStreamingFailureTest {
     }
 
     @Test
-    void retrievalFailuresExplainThemselvesWithoutLeakingTheExceptionClassName() throws JsonProcessingException {
+    void retrievalFailuresExplainThemselvesWithoutLeakingTheExceptionClassName() throws JacksonException {
         HybridSearchPartialFailureException retrievalFailure = new HybridSearchPartialFailureException(
                 "Qdrant retrieval failed for 4 collection(s)",
                 List.of(new HybridSearchPartialFailureException.CollectionSearchFailure(
@@ -189,7 +189,7 @@ class ChatControllerStreamingFailureTest {
     }
 
     @Test
-    void rerankingFailuresExplainThemselvesWithoutLeakingTheExceptionClassName() throws JsonProcessingException {
+    void rerankingFailuresExplainThemselvesWithoutLeakingTheExceptionClassName() throws JacksonException {
         RerankingFailureException rerankingFailure = new RerankingFailureException("Reranking service unavailable");
 
         List<ServerSentEvent<String>> streamEvents = streamFailure(rerankingFailure, false);
@@ -209,7 +209,7 @@ class ChatControllerStreamingFailureTest {
     }
 
     @Test
-    void unpreservableReasoningIntentNamesTheEffortAndTheOwningSetting() throws JsonProcessingException {
+    void unpreservableReasoningIntentNamesTheEffortAndTheOwningSetting() throws JacksonException {
         AppProperties appProperties = new AppProperties();
         appProperties.getLlm().setReasoningEffort("xhigh");
 
@@ -230,7 +230,7 @@ class ChatControllerStreamingFailureTest {
     }
 
     @Test
-    void otherUnprocessableEntityFailuresKeepTheGenericMessage() throws JsonProcessingException {
+    void otherUnprocessableEntityFailuresKeepTheGenericMessage() throws JacksonException {
         List<ServerSentEvent<String>> streamEvents =
                 streamFailure(unprocessableEntityFailure("invalid_request"), false);
 
@@ -254,7 +254,7 @@ class ChatControllerStreamingFailureTest {
     }
 
     @Test
-    void configuredProviderCooldownEmitsStableRetryableClientError() throws JsonProcessingException {
+    void configuredProviderCooldownEmitsStableRetryableClientError() throws JacksonException {
         ConfiguredProviderTemporarilyUnavailableException configuredProviderFailure =
                 new ConfiguredProviderTemporarilyUnavailableException(RateLimitService.ApiProvider.OPENAI);
 
@@ -277,7 +277,7 @@ class ChatControllerStreamingFailureTest {
     }
 
     @Test
-    void wrappedQdrantDeadlineUsesTheRetrievalTimeoutContract() throws JsonProcessingException {
+    void wrappedQdrantDeadlineUsesTheRetrievalTimeoutContract() throws JacksonException {
         ChatService chatService = mock(ChatService.class);
         ChatMemoryService chatMemoryService = mock(ChatMemoryService.class);
         OpenAIStreamingService streamingService = mock(OpenAIStreamingService.class);
@@ -391,7 +391,7 @@ class ChatControllerStreamingFailureTest {
 
     @Test
     void streamSubscriptionReturnsAfterPreparationStatusWhileRetrievalIsBlocked()
-            throws JsonProcessingException, InterruptedException, ExecutionException, TimeoutException {
+            throws JacksonException, InterruptedException, ExecutionException, TimeoutException {
         ChatService chatService = mock(ChatService.class);
         ChatMemoryService chatMemoryService = mock(ChatMemoryService.class);
         OpenAIStreamingService streamingService = mock(OpenAIStreamingService.class);
@@ -544,7 +544,7 @@ class ChatControllerStreamingFailureTest {
     }
 
     @Test
-    void providerCooldownEmitsPreparationStatusBeforeTheRetryableAdmissionError() throws JsonProcessingException {
+    void providerCooldownEmitsPreparationStatusBeforeTheRetryableAdmissionError() throws JacksonException {
         ChatService chatService = mock(ChatService.class);
         ChatMemoryService chatMemoryService = mock(ChatMemoryService.class);
         OpenAIStreamingService streamingService = mock(OpenAIStreamingService.class);
@@ -583,7 +583,7 @@ class ChatControllerStreamingFailureTest {
     }
 
     @Test
-    void chatStreamCitesTheExactDocumentsUsedForPromptContextWithoutSecondDiscovery() throws JsonProcessingException {
+    void chatStreamCitesTheExactDocumentsUsedForPromptContextWithoutSecondDiscovery() throws JacksonException {
         ChatService chatService = mock(ChatService.class);
         ChatMemoryService chatMemoryService = mock(ChatMemoryService.class);
         OpenAIStreamingService streamingService = mock(OpenAIStreamingService.class);
@@ -643,7 +643,7 @@ class ChatControllerStreamingFailureTest {
     }
 
     @Test
-    void chatStreamEmitsExactOverloadSelectionFromPromptContext() throws JsonProcessingException {
+    void chatStreamEmitsExactOverloadSelectionFromPromptContext() throws JacksonException {
         String exactOverloadQuery = "Explain java.util.List.of(E,E)";
         ChatService chatService = mock(ChatService.class);
         ChatMemoryService chatMemoryService = mock(ChatMemoryService.class);
@@ -699,7 +699,7 @@ class ChatControllerStreamingFailureTest {
                 .map(statusJson -> {
                     try {
                         return objectMapper.readValue(statusJson, SseSupport.SseEventPayload.class);
-                    } catch (JsonProcessingException exception) {
+                    } catch (JacksonException exception) {
                         throw new IllegalStateException(exception);
                     }
                 })
@@ -719,7 +719,7 @@ class ChatControllerStreamingFailureTest {
     }
 
     @Test
-    void chatStreamSurfacesNonzeroCitationFailuresBeforeCitationEvent() throws JsonProcessingException {
+    void chatStreamSurfacesNonzeroCitationFailuresBeforeCitationEvent() throws JacksonException {
         ChatService chatService = mock(ChatService.class);
         ChatMemoryService chatMemoryService = mock(ChatMemoryService.class);
         OpenAIStreamingService streamingService = mock(OpenAIStreamingService.class);
@@ -778,7 +778,7 @@ class ChatControllerStreamingFailureTest {
     }
 
     @Test
-    void streamBufferOverflowDoesNotPersistPartialChatAnswer() throws JsonProcessingException {
+    void streamBufferOverflowDoesNotPersistPartialChatAnswer() throws JacksonException {
         ChatService chatService = mock(ChatService.class);
         ChatMemoryService chatMemoryService = mock(ChatMemoryService.class);
         OpenAIStreamingService streamingService = mock(OpenAIStreamingService.class);

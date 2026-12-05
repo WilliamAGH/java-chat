@@ -13,9 +13,6 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.openai.client.OpenAIClient;
 import com.openai.client.OpenAIClientAsync;
 import com.openai.core.RequestOptions;
@@ -49,10 +46,14 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.test.util.ReflectionTestUtils;
 import reactor.test.StepVerifier;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /** Verifies non-streaming Responses status controls text extraction and provider accounting. */
 class OpenAICompletionStatusTest {
     private static final long CONFIGURED_PROVIDER_BACKOFF_SECONDS = 600L;
+    private static final long STREAMING_REQUEST_TIMEOUT_SECONDS = 90L;
     private static final int TEST_COMPLETION_OUTPUT_TOKEN_BUDGET = 768;
     private static final int EXPECTED_PROVIDER_REQUEST_COUNT_AFTER_READMISSION = 2;
     private static final String VISIBLE_COMPLETION = "Visible completion";
@@ -133,6 +134,10 @@ class OpenAICompletionStatusTest {
                 "openaiBaseUrl",
                 "http://127.0.0.1:" + gatewayServer.getAddress().getPort() + "/v1");
         ReflectionTestUtils.setField(streamingService, "llmGatewayTier", requestTier);
+        // The unset field is 0, which the service floors to a 1 s visible-output deadline that
+        // trips under host load; the wire test must carry the production default budget.
+        ReflectionTestUtils.setField(
+                streamingService, "streamingRequestTimeoutSeconds", STREAMING_REQUEST_TIMEOUT_SECONDS);
         gatewayServer.start();
         try {
             streamingService.initializeClient();
@@ -173,7 +178,7 @@ class OpenAICompletionStatusTest {
                         .getFirst(),
                 gatewayRequest.clientHostHeader());
         assertFalse(
-                gatewayRequest.requestBody().path("prompt_cache_key").asText().isBlank());
+                gatewayRequest.requestBody().path("prompt_cache_key").asString().isBlank());
         if (includeUsage) {
             assertEquals(
                     100,
@@ -226,7 +231,7 @@ class OpenAICompletionStatusTest {
                             .requestBody()
                             .path("reasoning")
                             .path("effort")
-                            .asText());
+                            .asString());
         }
     }
 

@@ -12,13 +12,12 @@ import java.util.Set;
 import java.util.concurrent.TimeoutException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.web.client.RestTemplateBuilder;
-import org.springframework.http.HttpEntity;
-import org.springframework.http.HttpHeaders;
+import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder;
+import org.springframework.boot.http.client.HttpClientSettings;
 import org.springframework.http.MediaType;
 import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
-import org.springframework.web.client.RestTemplate;
 
 /**
  * Embedding client that calls a local embedding provider without fallbacks.
@@ -34,7 +33,7 @@ public final class LocalEmbeddingClient implements EmbeddingClient {
     private final String modelName;
     private final int dimensions;
     private final int batchSize;
-    private final RestTemplateBuilder restTemplateBuilder;
+    private final RestClient.Builder restClientBuilder;
     private static final int CONNECT_TIMEOUT_SECONDS = 10;
     private static final int READ_TIMEOUT_SECONDS = 60;
     private static final int DEADLINE_CONNECT_BUDGET_DIVISOR = 4;
@@ -49,10 +48,10 @@ public final class LocalEmbeddingClient implements EmbeddingClient {
      * @param modelName embedding model name
      * @param dimensions embedding vector dimensions
      * @param batchSize embedding request batch size
-     * @param restTemplateBuilder RestTemplate builder
+     * @param restClientBuilder RestClient builder
      */
     public LocalEmbeddingClient(
-            String baseUrl, String modelName, int dimensions, int batchSize, RestTemplateBuilder restTemplateBuilder) {
+            String baseUrl, String modelName, int dimensions, int batchSize, RestClient.Builder restClientBuilder) {
         if (baseUrl == null || baseUrl.isBlank()) {
             throw new IllegalArgumentException("baseUrl must not be blank");
         }
@@ -69,7 +68,7 @@ public final class LocalEmbeddingClient implements EmbeddingClient {
             throw new IllegalArgumentException("batchSize must be positive");
         }
         this.batchSize = batchSize;
-        this.restTemplateBuilder = Objects.requireNonNull(restTemplateBuilder, "restTemplateBuilder");
+        this.restClientBuilder = Objects.requireNonNull(restClientBuilder, "restClientBuilder");
     }
 
     @Override
@@ -85,7 +84,7 @@ public final class LocalEmbeddingClient implements EmbeddingClient {
     /**
      * Bounds the embedding call by the tighter of the caller budget and the configured socket timeouts.
      *
-     * <p>The local provider's {@code RestTemplate} socket timeouts are fixed at build time, so a
+     * <p>The local provider's {@code RestClient} socket timeouts are fixed at build time, so a
      * caller-owned stage budget tighter than those defaults is applied by deriving a per-call
      * template whose connect and read timeouts cannot exceed the remaining budget.</p>
      */
@@ -146,10 +145,10 @@ public final class LocalEmbeddingClient implements EmbeddingClient {
         long operationDeadlineNanos = System.nanoTime() + operationTimeout.toNanos();
         List<float[]> embeddings = new ArrayList<>(texts.size());
         for (int startIndex = 0; startIndex < texts.size(); startIndex += batchSize) {
-            RestTemplate batchRestTemplate = budgetedRestTemplate(operationDeadlineNanos);
+            RestClient batchRestClient = budgetedRestClient(operationDeadlineNanos);
             int endIndex = Math.min(startIndex + batchSize, texts.size());
             List<String> batchInputTexts = List.copyOf(texts.subList(startIndex, endIndex));
-            List<float[]> batchEmbeddings = fetchEmbeddingsFromApi(batchInputTexts, batchRestTemplate);
+            List<float[]> batchEmbeddings = fetchEmbeddingsFromApi(batchInputTexts, batchRestClient);
             if (batchEmbeddings.size() != batchInputTexts.size()) {
                 throw new EmbeddingServiceUnavailableException(
                         "Local embedding response size mismatch for batch starting at index " + startIndex);
@@ -167,16 +166,19 @@ public final class LocalEmbeddingClient implements EmbeddingClient {
                 .multipliedBy(batchCount);
     }
 
-    private RestTemplate budgetedRestTemplate(long operationDeadlineNanos) {
+    private RestClient budgetedRestClient(long operationDeadlineNanos) {
         long remainingBudgetMillis = requireRemainingOperationBudgetMillis(operationDeadlineNanos);
         long connectBudgetMillis = Math.min(
                 Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS).toMillis(),
                 Math.max(1L, remainingBudgetMillis / DEADLINE_CONNECT_BUDGET_DIVISOR));
         long readBudgetMillis = Math.min(
                 Duration.ofSeconds(READ_TIMEOUT_SECONDS).toMillis(), remainingBudgetMillis - connectBudgetMillis);
-        return restTemplateBuilder
-                .connectTimeout(Duration.ofMillis(connectBudgetMillis))
-                .readTimeout(Duration.ofMillis(readBudgetMillis))
+        return restClientBuilder
+                .clone()
+                .requestFactory(ClientHttpRequestFactoryBuilder.detect()
+                        .build(HttpClientSettings.defaults()
+                                .withTimeouts(
+                                        Duration.ofMillis(connectBudgetMillis), Duration.ofMillis(readBudgetMillis))))
                 .build();
     }
 
@@ -216,7 +218,7 @@ public final class LocalEmbeddingClient implements EmbeddingClient {
      * @return embedding vectors matching batch input order
      * @throws EmbeddingServiceUnavailableException when the provider returns invalid data
      */
-    private List<float[]> fetchEmbeddingsFromApi(List<String> batchInputTexts, RestTemplate embeddingRestTemplate) {
+    private List<float[]> fetchEmbeddingsFromApi(List<String> batchInputTexts, RestClient embeddingRestClient) {
         Objects.requireNonNull(batchInputTexts, "batchInputTexts");
         if (batchInputTexts.isEmpty()) {
             return List.of();
@@ -225,14 +227,15 @@ public final class LocalEmbeddingClient implements EmbeddingClient {
 
         EmbeddingBatchRequestPayload requestBody = new EmbeddingBatchRequestPayload(modelName, batchInputTexts);
 
-        HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.APPLICATION_JSON);
-        HttpEntity<EmbeddingBatchRequestPayload> entity = new HttpEntity<>(requestBody, headers);
-
         log.debug("[EMBEDDING] Calling embedding API batch with {} texts", batchInputTexts.size());
 
-        EmbeddingResponsePayload response =
-                embeddingRestTemplate.postForObject(url, entity, EmbeddingResponsePayload.class);
+        EmbeddingResponsePayload response = embeddingRestClient
+                .post()
+                .uri(url)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(requestBody)
+                .retrieve()
+                .body(EmbeddingResponsePayload.class);
 
         return parseEmbeddingResponse(response, batchInputTexts.size());
     }

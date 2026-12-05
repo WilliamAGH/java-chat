@@ -10,10 +10,10 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.boot.web.client.RestTemplateBuilder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
+import org.springframework.web.client.RestClient;
 
 /**
  * Embedding provider configuration with strict error propagation.
@@ -31,14 +31,14 @@ public class EmbeddingConfig {
      * Creates a local embedding model when local embeddings are enabled.
      *
      * @param appProperties application configuration
-     * @param restTemplateBuilder RestTemplate builder
+     * @param restClientBuilder RestClient builder
      * @return local embedding model
      */
     @Bean
     @Primary
     @ConditionalOnMissingBean(EmbeddingClient.class)
     @ConditionalOnProperty(name = "app.local-embedding.enabled", havingValue = "true", matchIfMissing = false)
-    public EmbeddingClient localEmbeddingClient(AppProperties appProperties, RestTemplateBuilder restTemplateBuilder) {
+    public EmbeddingClient localEmbeddingClient(AppProperties appProperties, RestClient.Builder restClientBuilder) {
         LocalEmbedding localEmbedding =
                 Objects.requireNonNull(appProperties, "appProperties").getLocalEmbedding();
         log.info("[EMBEDDING] Using local embedding provider");
@@ -47,7 +47,7 @@ public class EmbeddingConfig {
                 localEmbedding.getModel(),
                 localEmbedding.getDimensions(),
                 localEmbedding.getBatchSize(),
-                restTemplateBuilder);
+                restClientBuilder);
     }
 
     /**

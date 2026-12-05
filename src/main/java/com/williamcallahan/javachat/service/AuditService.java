@@ -3,7 +3,6 @@ package com.williamcallahan.javachat.service;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.databind.JsonNode;
 import com.williamcallahan.javachat.config.AppProperties;
 import com.williamcallahan.javachat.config.DocsSourceRegistry;
 import com.williamcallahan.javachat.config.QdrantCollectionNames;
@@ -26,12 +25,11 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.web.client.RestTemplateBuilder;
-import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestTemplate;
+import org.springframework.web.client.RestClient;
+import tools.jackson.databind.JsonNode;
 
 /**
  * Service for auditing ingested documents against the vector store.
@@ -46,28 +44,28 @@ public class AuditService {
     private final Function<String, String> safeNameResolver;
     private final FileIngestionMarkerStore fileIngestionMarkerStore;
     private final Supplier<Path> parsedDirSupplier;
-    private final RestTemplate restTemplate;
+    private final RestClient restClient;
     private final List<String> collectionNames;
 
     /**
      * Creates an audit service that compares locally parsed chunks against the vector store state.
      *
      * @param ingestionStorage local marker and chunk storage
-     * @param restTemplateBuilder Spring-managed builder for creating RestTemplate instances
+     * @param restTemplateBuilder Spring-managed builder for creating RestClient instances
      * @param qdrantRestConnection shared Qdrant REST connection details
      * @param appProperties application configuration for collection names
      */
     public AuditService(
             IngestionStorageServices ingestionStorage,
-            RestTemplateBuilder restTemplateBuilder,
+            RestClient.Builder restClientBuilder,
             QdrantRestConnection qdrantRestConnection,
             AppProperties appProperties) {
-        this(ingestionStorage, restTemplateBuilder.build(), qdrantRestConnection, appProperties);
+        this(ingestionStorage, restClientBuilder.build(), qdrantRestConnection, appProperties);
     }
 
     AuditService(
             IngestionStorageServices ingestionStorage,
-            RestTemplate restTemplate,
+            RestClient restClient,
             QdrantRestConnection qdrantRestConnection,
             AppProperties appProperties) {
         this.qdrantRestConnection = Objects.requireNonNull(qdrantRestConnection, "qdrantRestConnection");
@@ -79,7 +77,7 @@ public class AuditService {
                 requiredAppProperties.getQdrant().getCollections();
         this.safeNameResolver = requiredLocalStore::toSafeName;
         this.parsedDirSupplier = requiredLocalStore::getParsedDir;
-        this.restTemplate = Objects.requireNonNull(restTemplate, "restTemplate");
+        this.restClient = Objects.requireNonNull(restClient, "restClient");
         this.collectionNames = List.of(
                 configuredCollections.getBooks(),
                 configuredCollections.getDocs(),
@@ -246,13 +244,13 @@ public class AuditService {
             QdrantScrollRequest requestBody = new QdrantScrollRequest(scrollFilter, true, pageSize, nextOffset);
 
             try {
-                var response = restTemplate.exchange(
-                        endpoint,
-                        org.springframework.http.HttpMethod.POST,
-                        new HttpEntity<>(requestBody, headers),
-                        QdrantScrollResponse.class);
-
-                QdrantScrollResponse body = response.getBody();
+                QdrantScrollResponse body = restClient
+                        .post()
+                        .uri(endpoint)
+                        .headers(requestHeaders -> requestHeaders.addAll(headers))
+                        .body(requestBody)
+                        .retrieve()
+                        .body(QdrantScrollResponse.class);
                 if (body != null && body.scrollResult() != null) {
                     auditPoints.addAll(body.scrollResult().auditPoints());
                     nextOffset = body.scrollResult().nextPageOffset();
