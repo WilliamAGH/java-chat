@@ -170,13 +170,12 @@ class LocalDocsDirectoryIngestionServiceTest {
                         org.mockito.ArgumentMatchers.eq(selectedSourceRoot.toRealPath()),
                         org.mockito.ArgumentMatchers.anyList(),
                         org.mockito.ArgumentMatchers.anyMap()))
-                .thenReturn(
-                        List.of(
-                                LocalDocsFileOutcome.failedFile(
-                                        new com.williamcallahan.javachat.domain.ingestion.IngestionLocalFailure(
-                                                firstDocumentationFile.toString(), "html-read", "malformed input")),
-                                LocalDocsFileOutcome.processedFile()),
-                        List.of(LocalDocsFileOutcome.processedFile()));
+                .thenReturn(List.of(
+                        LocalDocsFileOutcome.failedFile(
+                                new com.williamcallahan.javachat.domain.ingestion.IngestionLocalFailure(
+                                        firstDocumentationFile.toString(), "html-read", "malformed input")),
+                        LocalDocsFileOutcome.processedFile()))
+                .thenReturn(List.of(LocalDocsFileOutcome.processedFile()));
         LocalDocsDirectoryIngestionService directoryIngestionService = new LocalDocsDirectoryIngestionService(
                 fileProcessor, ingestionRunStore, configuredDocumentationRoot.toString());
 
@@ -254,10 +253,9 @@ class LocalDocsDirectoryIngestionServiceTest {
         when(ingestionRunStore.read(
                         org.mockito.ArgumentMatchers.eq(selectedSourceRoot.toRealPath()),
                         org.mockito.ArgumentMatchers.anyString()))
-                .thenReturn(
-                        Optional.empty(),
-                        Optional.of(new IngestionBacklogStatus(
-                                IngestionBacklogStatus.Lifecycle.PARTIAL, 2, 1, 0, 1, 0, 1, 0, "java")));
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(new IngestionBacklogStatus(
+                        IngestionBacklogStatus.Lifecycle.PARTIAL, 2, 1, 0, 1, 0, 1, 0, "java")));
         LocalDocsDirectoryIngestionService directoryIngestionService = new LocalDocsDirectoryIngestionService(
                 fileProcessor, ingestionRunStore, configuredDocumentationRoot.toString());
 

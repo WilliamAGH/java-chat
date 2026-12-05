@@ -157,9 +157,8 @@ class HybridVectorServiceTest {
     @Test
     void exactUrlPointIdentityReadDistinguishesEqualSizedPointSets() {
         when(qdrantClient.scrollAsync(any(ScrollPoints.class)))
-                .thenReturn(
-                        Futures.immediateFuture(scrollResponse(DOCUMENT_ID)),
-                        Futures.immediateFuture(scrollResponse(OBSOLETE_DOCUMENT_ID)));
+                .thenReturn(Futures.immediateFuture(scrollResponse(DOCUMENT_ID)))
+                .thenReturn(Futures.immediateFuture(scrollResponse(OBSOLETE_DOCUMENT_ID)));
 
         assertTrue(hybridVectorService.hasExactPointIdsForUrl(
                 QdrantCollectionKind.DOCS, DOCUMENT_URL, List.of(DOCUMENT_ID)));
@@ -193,9 +192,8 @@ class HybridVectorServiceTest {
     void urlReplacementUpsertsBeforeDeletingOnlyObsoletePointsWhenPageShrinks() {
         PointId obsoletePointId = id(UUID.fromString(OBSOLETE_DOCUMENT_ID));
         when(qdrantClient.scrollAsync(any(ScrollPoints.class)))
-                .thenReturn(
-                        Futures.immediateFuture(scrollResponse(DOCUMENT_ID, OBSOLETE_DOCUMENT_ID)),
-                        Futures.immediateFuture(scrollResponse(DOCUMENT_ID)));
+                .thenReturn(Futures.immediateFuture(scrollResponse(DOCUMENT_ID, OBSOLETE_DOCUMENT_ID)))
+                .thenReturn(Futures.immediateFuture(scrollResponse(DOCUMENT_ID)));
         configureReplacementEmbedding();
         when(qdrantClient.upsertAsync(any(UpsertPoints.class)))
                 .thenReturn(Futures.immediateFuture(UpdateResult.getDefaultInstance()));
@@ -240,9 +238,8 @@ class HybridVectorServiceTest {
     @Test
     void urlReplacementRejectsEqualPointCountWithWrongIdentityAfterWaitedWrites() {
         when(qdrantClient.scrollAsync(any(ScrollPoints.class)))
-                .thenReturn(
-                        Futures.immediateFuture(scrollResponse(DOCUMENT_ID)),
-                        Futures.immediateFuture(scrollResponse(OBSOLETE_DOCUMENT_ID)));
+                .thenReturn(Futures.immediateFuture(scrollResponse(DOCUMENT_ID)))
+                .thenReturn(Futures.immediateFuture(scrollResponse(OBSOLETE_DOCUMENT_ID)));
         configureReplacementEmbedding();
         when(qdrantClient.upsertAsync(any(UpsertPoints.class)))
                 .thenReturn(Futures.immediateFuture(UpdateResult.getDefaultInstance()));
