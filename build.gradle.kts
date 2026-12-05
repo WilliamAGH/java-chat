@@ -40,7 +40,7 @@ configurations.all {
     exclude(group = "commons-logging", module = "commons-logging")
 }
 
-val mockitoAgent by configurations.creating {
+val mockitoAgent = configurations.create("mockitoAgent") {
     isCanBeConsumed = false
     isCanBeResolved = true
 }
