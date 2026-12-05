@@ -13,6 +13,7 @@ import java.util.Objects;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.boot.health.contributor.Health;
 import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder;
@@ -83,6 +84,7 @@ public final class QdrantIndexInitializer {
     private volatile QdrantInitializationState initializationState = QdrantInitializationState.PENDING;
 
     /** Creates the initializer with strict validation of reachable Qdrant schemas. */
+    @Autowired
     public QdrantIndexInitializer(
             QdrantRestConnection qdrantRestConnection,
             AppProperties appProperties,
