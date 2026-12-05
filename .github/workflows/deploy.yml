@@ -27,12 +27,25 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Mask Infisical Cloudflare credential values
+        env:
+          ACCESS_HEADERS: ${{ secrets.INFISICAL_CLOUDFLARE_ACCESS_HEADERS }}
+        run: |
+          while IFS= read -r header; do
+            case "$header" in
+              "CF-Access-Client-Id: "*|"CF-Access-Client-Secret: "*)
+                printf '::add-mask::%s\n' "${header#*: }"
+                ;;
+            esac
+          done <<< "$ACCESS_HEADERS"
+
       - name: Load registry hosts from Infisical
         uses: Infisical/secrets-action@d2e351f16c6ca20d17c85e6c992e04bdeb64e87d # v1.0.18
         with:
           method: oidc
           identity-id: 303d8463-c07e-4e2a-bf0e-729517236b84
           domain: ${{ secrets.INFISICAL_DOMAIN }}
+          extra-headers: ${{ secrets.INFISICAL_CLOUDFLARE_ACCESS_HEADERS }}
           project-slug: nexus-registry-hosts
           env-slug: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
           secret-path: /
