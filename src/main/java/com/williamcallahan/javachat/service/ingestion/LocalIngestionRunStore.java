@@ -1,6 +1,5 @@
 package com.williamcallahan.javachat.service.ingestion;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.williamcallahan.javachat.application.ingestion.IngestionAlreadyRunningException;
 import com.williamcallahan.javachat.domain.ingestion.IngestionBacklogStatus;
 import com.williamcallahan.javachat.service.LocalStoreService;
@@ -23,6 +22,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.ToIntFunction;
 import org.springframework.stereotype.Service;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Persists local ingestion run progress and enforces one cross-process owner per source directory.

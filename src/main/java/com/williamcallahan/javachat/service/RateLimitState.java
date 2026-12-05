@@ -1,7 +1,6 @@
 package com.williamcallahan.javachat.service;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import java.io.IOException;
@@ -25,6 +24,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Persistent rate limit state manager that survives application restarts.
@@ -55,7 +56,7 @@ public class RateLimitState {
     }
 
     RateLimitState(ObjectMapper objectMapper, Path stateFile) {
-        this.objectMapper = objectMapper.copy();
+        this.objectMapper = objectMapper;
         this.headerParser = new RateLimitHeaderParser();
         this.stateFile =
                 Objects.requireNonNull(stateFile, "stateFile").toAbsolutePath().normalize();
@@ -187,7 +188,7 @@ public class RateLimitState {
                 log.info("Loaded rate limit state for {} providers", providerStates.size());
                 logCurrentRateLimitStatus();
             }
-        } catch (IOException exception) {
+        } catch (JacksonException exception) {
             String safeMessage = sanitizeLogValue(exception.getMessage());
             log.error(
                     "Failed to load rate limit state from {}: {} - {}",

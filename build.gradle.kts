@@ -35,21 +35,10 @@ java {
     }
 }
 
-// Exclude commons-logging globally to avoid conflicts with Spring's spring-jcl
-configurations.all {
-    exclude(group = "commons-logging", module = "commons-logging")
-}
-
 val mockitoAgent = configurations.create("mockitoAgent") {
     isCanBeConsumed = false
     isCanBeResolved = true
 }
-
-// Security patches above Spring Boot 3.5.16's managed versions, same release lines.
-extra["jackson-bom.version"] = "2.21.8"
-extra["netty.version"] = "4.1.139.Final"
-extra["tomcat.version"] = "10.1.61"
-extra["logback.version"] = "1.5.38"
 
 dependencyManagement {
     imports {

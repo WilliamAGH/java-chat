@@ -3,9 +3,6 @@ package com.williamcallahan.javachat.web;
 import static com.williamcallahan.javachat.config.RetrievalAugmentationConfig.RESPONSE_PREPARATION_TIMEOUT;
 import static com.williamcallahan.javachat.web.SseConstants.*;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.ObjectWriter;
 import com.openai.errors.OpenAIServiceException;
 import com.williamcallahan.javachat.application.streaming.ReportedStreamingFailure;
 import com.williamcallahan.javachat.service.HybridSearchPartialFailureException;
@@ -32,6 +29,9 @@ import org.springframework.stereotype.Component;
 import reactor.core.publisher.BufferOverflowStrategy;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectWriter;
 
 /**
  * Shared SSE support utilities for streaming controllers.
@@ -233,7 +233,7 @@ public class SseSupport {
     public String jsonSerialize(Object objectToSerialize) {
         try {
             return jsonWriter.writeValueAsString(objectToSerialize);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Failed to serialize SSE data", e);
         }
     }
@@ -258,7 +258,7 @@ public class SseSupport {
         String errorJson;
         try {
             errorJson = jsonWriter.writeValueAsString(errorPayload);
-        } catch (JsonProcessingException serializationFailure) {
+        } catch (JacksonException serializationFailure) {
             log.error("Failed to serialize SSE error payload", serializationFailure);
             errorJson = ERROR_FALLBACK_JSON;
         }

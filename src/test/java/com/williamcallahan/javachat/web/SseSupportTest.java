@@ -13,8 +13,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ch.qos.logback.classic.Logger;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.openai.core.http.Headers;
 import com.openai.errors.RateLimitException;
 import com.williamcallahan.javachat.adapters.out.llm.openai.OpenAiStreamingFailureException;
@@ -42,6 +40,8 @@ import reactor.core.publisher.Flux;
 import reactor.core.scheduler.Schedulers;
 import reactor.test.StepVerifier;
 import reactor.test.subscriber.TestSubscriber;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Verifies SSE stream preparation semantics used by streaming chat controllers.
@@ -338,7 +338,7 @@ class SseSupportTest {
     }
 
     @Test
-    void responsePreparationTimeoutErrorUsesTheStableRetryableContract() throws JsonProcessingException {
+    void responsePreparationTimeoutErrorUsesTheStableRetryableContract() throws JacksonException {
         SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
         SseSupport sseSupport = new SseSupport(objectMapper, meterRegistry);
         Flux<ServerSentEvent<String>> timeoutEvents = sseSupport.responsePreparationTimeoutError();
@@ -409,7 +409,7 @@ class SseSupportTest {
     }
 
     @Test
-    void citationPartialFailureStatusFluxEmitsTheNonRetryableWarning() throws JsonProcessingException {
+    void citationPartialFailureStatusFluxEmitsTheNonRetryableWarning() throws JacksonException {
         SseSupport sseSupport = createSseSupport();
 
         List<ServerSentEvent<String>> citationStatusEvents = Objects.requireNonNull(

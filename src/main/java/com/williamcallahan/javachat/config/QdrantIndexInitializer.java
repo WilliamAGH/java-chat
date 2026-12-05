@@ -1,9 +1,6 @@
 package com.williamcallahan.javachat.config;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.williamcallahan.javachat.service.EmbeddingClient;
 import com.williamcallahan.javachat.service.QdrantPayloadFieldSchema;
 import jakarta.annotation.PostConstruct;
@@ -16,23 +13,24 @@ import java.util.Objects;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.actuate.health.Health;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
-import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.boot.health.contributor.Health;
+import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder;
+import org.springframework.boot.http.client.HttpClientSettings;
 import org.springframework.context.event.EventListener;
-import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
-import org.springframework.web.client.RestTemplate;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Ensures Qdrant collections and indexes exist and match the configured embedding model.
@@ -79,7 +77,7 @@ public final class QdrantIndexInitializer {
 
     private final QdrantRestConnection qdrantRestConnection;
     private final AppProperties appProperties;
-    private final RestTemplate restTemplate;
+    private final RestClient restClient;
     private final EmbeddingClient embeddingClient;
     private final ObjectMapper objectMapper;
     private volatile QdrantInitializationState initializationState = QdrantInitializationState.PENDING;
@@ -88,21 +86,38 @@ public final class QdrantIndexInitializer {
     public QdrantIndexInitializer(
             QdrantRestConnection qdrantRestConnection,
             AppProperties appProperties,
-            RestTemplateBuilder restTemplateBuilder,
+            RestClient.Builder restClientBuilder,
+            EmbeddingClient embeddingClient,
+            ObjectMapper objectMapper) {
+        this(
+                qdrantRestConnection,
+                appProperties,
+                restClientBuilder
+                        .requestFactory(ClientHttpRequestFactoryBuilder.detect()
+                                .build(HttpClientSettings.defaults()
+                                        .withTimeouts(
+                                                Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS),
+                                                Duration.ofSeconds(READ_TIMEOUT_SECONDS))))
+                        .requestInterceptor((request, body, execution) -> {
+                            request.getHeaders().add("Connection", "close");
+                            return execution.execute(request, body);
+                        })
+                        .build(),
+                embeddingClient,
+                objectMapper);
+    }
+
+    QdrantIndexInitializer(
+            QdrantRestConnection qdrantRestConnection,
+            AppProperties appProperties,
+            RestClient restClient,
             EmbeddingClient embeddingClient,
             ObjectMapper objectMapper) {
         this.qdrantRestConnection = Objects.requireNonNull(qdrantRestConnection, "qdrantRestConnection");
         this.appProperties = Objects.requireNonNull(appProperties, "appProperties");
         this.embeddingClient = Objects.requireNonNull(embeddingClient, "embeddingClient");
         this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper");
-        this.restTemplate = restTemplateBuilder
-                .connectTimeout(Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS))
-                .readTimeout(Duration.ofSeconds(READ_TIMEOUT_SECONDS))
-                .additionalInterceptors((request, body, execution) -> {
-                    request.getHeaders().add("Connection", "close");
-                    return execution.execute(request, body);
-                })
-                .build();
+        this.restClient = Objects.requireNonNull(restClient, "restClient");
     }
 
     /** Rejects collection routing outside the shared 4B/2,560 generation before Qdrant mutation. */
@@ -235,11 +250,12 @@ public final class QdrantIndexInitializer {
     private boolean collectionExists(CollectionRestTarget target) {
         String collection = target.collection();
         try {
-            restTemplate.exchange(
-                    target.baseUrl() + "/collections/" + collection,
-                    HttpMethod.GET,
-                    new HttpEntity<>(target.headers()),
-                    String.class);
+            restClient
+                    .get()
+                    .uri(target.baseUrl() + "/collections/" + collection)
+                    .headers(requestHeaders -> requestHeaders.addAll(target.headers()))
+                    .retrieve()
+                    .toBodilessEntity();
             log.info("[QDRANT] Collection present (collection={}, base={})", collection, target.baseUrl());
             return true;
         } catch (HttpClientErrorException.NotFound notFoundException) {
@@ -275,8 +291,13 @@ public final class QdrantIndexInitializer {
 
         String collectionUrl = target.baseUrl() + "/collections/" + target.collection();
         try {
-            restTemplate.exchange(
-                    collectionUrl, HttpMethod.PUT, new HttpEntity<>(requestBody, target.headers()), String.class);
+            restClient
+                    .put()
+                    .uri(collectionUrl)
+                    .headers(requestHeaders -> requestHeaders.addAll(target.headers()))
+                    .body(requestBody)
+                    .retrieve()
+                    .toBodilessEntity();
             log.info("[QDRANT] Created hybrid collection (collection={})", target.collection());
         } catch (RestClientResponseException responseException) {
             throw classifyHttpFailure("create Qdrant collection '" + target.collection() + "'", responseException);
@@ -328,13 +349,16 @@ public final class QdrantIndexInitializer {
     }
 
     private void validateCollectionStatus(JsonNode collectionInfo, String collectionName) {
-        String collectionStatus =
-                collectionInfo.path("result").path("status").asText(EMPTY_TEXT).toLowerCase(Locale.ROOT);
+        String collectionStatus = collectionInfo
+                .path("result")
+                .path("status")
+                .asString(EMPTY_TEXT)
+                .toLowerCase(Locale.ROOT);
         String optimizerError = collectionInfo
                 .path("result")
                 .path("optimizer_status")
                 .path("error")
-                .asText(EMPTY_TEXT);
+                .asString(EMPTY_TEXT);
         if (!optimizerError.isBlank()) {
             throw new IllegalStateException(
                     "Qdrant collection '" + collectionName + "' optimizer failed: " + optimizerError);
@@ -358,7 +382,7 @@ public final class QdrantIndexInitializer {
                 .path("vectors")
                 .path(denseVectorName)
                 .path("distance")
-                .asText(EMPTY_TEXT);
+                .asString(EMPTY_TEXT);
         if (!VECTOR_DISTANCE_COSINE.equalsIgnoreCase(denseDistance)) {
             throw new IllegalStateException("Qdrant collection '" + collection + "' dense vector distance must be "
                     + VECTOR_DISTANCE_COSINE + " but found '" + denseDistance + "'.");
@@ -373,7 +397,7 @@ public final class QdrantIndexInitializer {
                 .path("sparse_vectors")
                 .path(sparseVectorName)
                 .path("modifier")
-                .asText(EMPTY_TEXT);
+                .asString(EMPTY_TEXT);
         if (!SPARSE_MODIFIER_IDF.equals(sparseModifier)) {
             throw new IllegalStateException("Qdrant collection '" + collection + "' sparse vector modifier must be "
                     + SPARSE_MODIFIER_IDF + " but found '" + sparseModifier + "'.");
@@ -384,9 +408,12 @@ public final class QdrantIndexInitializer {
         Objects.requireNonNull(collection, "collection");
         String collectionUrl = baseUrl + "/collections/" + collection;
         try {
-            ResponseEntity<JsonNode> qdrantResponse =
-                    restTemplate.exchange(collectionUrl, HttpMethod.GET, new HttpEntity<>(headers), JsonNode.class);
-            JsonNode collectionInfo = qdrantResponse.getBody();
+            JsonNode collectionInfo = restClient
+                    .get()
+                    .uri(collectionUrl)
+                    .headers(requestHeaders -> requestHeaders.addAll(headers))
+                    .retrieve()
+                    .body(JsonNode.class);
             if (collectionInfo == null || collectionInfo.isNull()) {
                 throw new IllegalStateException("Qdrant collection info was null for collection=" + collection);
             }
@@ -515,17 +542,17 @@ public final class QdrantIndexInitializer {
 
     private String extractPayloadDataType(JsonNode payloadFieldSchema) {
         JsonNode dataTypeNode = payloadFieldSchema.path("data_type");
-        if (dataTypeNode.isTextual()) {
-            return dataTypeNode.asText().trim().toLowerCase(Locale.ROOT);
+        if (dataTypeNode.isString()) {
+            return dataTypeNode.asString().trim().toLowerCase(Locale.ROOT);
         }
         if (dataTypeNode.isArray() && !dataTypeNode.isEmpty()) {
             JsonNode firstDataTypeNode = dataTypeNode.get(0);
-            if (firstDataTypeNode != null && firstDataTypeNode.isTextual()) {
-                return firstDataTypeNode.asText().trim().toLowerCase(Locale.ROOT);
+            if (firstDataTypeNode != null && firstDataTypeNode.isString()) {
+                return firstDataTypeNode.asString().trim().toLowerCase(Locale.ROOT);
             }
         }
         JsonNode fallbackTypeNode = payloadFieldSchema.path("type");
-        return fallbackTypeNode.isTextual() ? fallbackTypeNode.asText().trim().toLowerCase(Locale.ROOT) : "";
+        return fallbackTypeNode.isString() ? fallbackTypeNode.asString().trim().toLowerCase(Locale.ROOT) : "";
     }
 
     private void ensurePayloadIndex(CollectionRestTarget target, PayloadIndexSpec indexSpec) {
@@ -535,8 +562,13 @@ public final class QdrantIndexInitializer {
         String indexUrl = target.baseUrl() + "/collections/" + collection + "/index?wait=true";
         String operation = "ensure Qdrant payload index '%s' for collection '%s'".formatted(fieldName, collection);
         try {
-            restTemplate.exchange(
-                    indexUrl, HttpMethod.PUT, new HttpEntity<>(indexRequest, target.headers()), String.class);
+            restClient
+                    .put()
+                    .uri(indexUrl)
+                    .headers(requestHeaders -> requestHeaders.addAll(target.headers()))
+                    .body(indexRequest)
+                    .retrieve()
+                    .toBodilessEntity();
             log.info("[QDRANT] Ensured payload index (collection={}, field={})", collection, fieldName);
         } catch (RestClientResponseException responseException) {
             throw classifyHttpFailure(operation, responseException);

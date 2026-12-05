@@ -17,7 +17,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.openai.errors.OpenAIIoException;
 import com.williamcallahan.javachat.config.AppProperties;
 import com.williamcallahan.javachat.domain.prompt.CompletionPrompt;
@@ -42,6 +41,7 @@ import org.springframework.cache.CacheManager;
 import org.springframework.cache.concurrent.ConcurrentMapCache;
 import org.springframework.cache.concurrent.ConcurrentMapCacheManager;
 import reactor.core.publisher.Mono;
+import tools.jackson.databind.json.JsonMapper;
 
 /** Verifies reranker ordering and failure behavior. */
 class RerankerServiceTest {
@@ -406,7 +406,7 @@ class RerankerServiceTest {
         };
         RerankerService rerankerService = new RerankerService(
                 streamingService,
-                new ObjectMapper(),
+                new JsonMapper(),
                 configuredRerankerProperties(),
                 singleCacheManager(deadlineBlockingCache));
         List<Document> sourceDocuments = List.of(new Document("first"), new Document("second"));
@@ -621,7 +621,7 @@ class RerankerServiceTest {
     private static RerankerService createRerankerService(OpenAIStreamingService streamingService) {
         return new RerankerService(
                 streamingService,
-                new ObjectMapper(),
+                new JsonMapper(),
                 configuredRerankerProperties(),
                 new ConcurrentMapCacheManager(RERANKER_CACHE_NAME));
     }

@@ -2,7 +2,6 @@ package com.williamcallahan.javachat.web;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.williamcallahan.javachat.domain.markdown.MarkdownRenderRequest;
 import com.williamcallahan.javachat.service.MarkdownService;
 import org.junit.jupiter.api.Test;
@@ -13,11 +12,12 @@ import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Integration coverage for markdown rendering endpoints with WebMvcTest wiring.
  */
-@org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest(
+@org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest(
         controllers = MarkdownApiIntegrationTest.TestMarkdownController.class)
 @org.springframework.test.context.ContextConfiguration(
         classes = {

@@ -4,14 +4,13 @@ import com.williamcallahan.javachat.config.AppProperties;
 import jakarta.annotation.security.PermitAll;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.web.client.RestTemplateBuilder;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
-import org.springframework.web.client.RestTemplate;
 
 /**
  * Reports whether the configured local embedding server is reachable when the feature is enabled.
@@ -23,22 +22,22 @@ public class EmbeddingsHealthController {
 
     private static final Logger log = LoggerFactory.getLogger(EmbeddingsHealthController.class);
 
-    private final RestTemplate restTemplate;
+    private final RestClient restClient;
     private final AppProperties appProperties;
     private final ExceptionResponseBuilder exceptionBuilder;
 
     /**
      * Creates the embeddings health controller.
      *
-     * @param restTemplateBuilder builder for creating the RestTemplate
+     * @param restClientBuilder builder for creating the RestClient
      * @param appProperties centralized application configuration
      * @param exceptionBuilder shared exception response builder
      */
     public EmbeddingsHealthController(
-            RestTemplateBuilder restTemplateBuilder,
+            RestClient.Builder restClientBuilder,
             AppProperties appProperties,
             ExceptionResponseBuilder exceptionBuilder) {
-        this.restTemplate = restTemplateBuilder.build();
+        this.restClient = restClientBuilder.build();
         this.appProperties = appProperties;
         this.exceptionBuilder = exceptionBuilder;
     }
@@ -56,7 +55,7 @@ public class EmbeddingsHealthController {
         try {
             // Simple health check - try to get models list
             String healthUrl = serverUrl + "/v1/models";
-            restTemplate.getForEntity(healthUrl, String.class);
+            restClient.get().uri(healthUrl).retrieve().toBodilessEntity();
             return ResponseEntity.ok(EmbeddingsHealthResponse.healthy(serverUrl));
         } catch (RestClientException httpError) {
             log.debug("Embedding server health check failed", httpError);

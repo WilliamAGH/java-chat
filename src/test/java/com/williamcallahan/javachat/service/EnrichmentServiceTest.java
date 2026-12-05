@@ -15,8 +15,6 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.williamcallahan.javachat.config.AppProperties;
 import com.williamcallahan.javachat.domain.prompt.CompletionPrompt;
 import com.williamcallahan.javachat.model.Enrichment;
@@ -25,9 +23,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration;
+import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 import reactor.core.publisher.Mono;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 
 /** Verifies enrichment responses honor the strict structured-output boundary. */
 @SpringJUnitConfig(JacksonAutoConfiguration.class)
@@ -43,7 +43,7 @@ class EnrichmentServiceTest {
     private EnrichmentService enrichmentService;
 
     @Autowired
-    private ObjectMapper objectMapper;
+    private JsonMapper objectMapper;
 
     @BeforeEach
     void setUp() {
@@ -116,7 +116,7 @@ class EnrichmentServiceTest {
                         ENRICHMENT_USER_QUERY, ENRICHMENT_JDK_VERSION, ENRICHMENT_CONTEXT_SNIPPETS));
 
         assertTrue(jsonContractFailure.getMessage().startsWith("LLM enrichment response was not valid JSON:"));
-        assertInstanceOf(JsonProcessingException.class, jsonContractFailure.getCause());
+        assertInstanceOf(JacksonException.class, jsonContractFailure.getCause());
     }
 
     @Test
@@ -134,7 +134,7 @@ class EnrichmentServiceTest {
                         ENRICHMENT_USER_QUERY, ENRICHMENT_JDK_VERSION, ENRICHMENT_CONTEXT_SNIPPETS));
 
         assertTrue(jsonContractFailure.getMessage().startsWith("LLM enrichment response was not valid JSON:"));
-        assertInstanceOf(JsonProcessingException.class, jsonContractFailure.getCause());
+        assertInstanceOf(JacksonException.class, jsonContractFailure.getCause());
     }
 
     @Test
@@ -152,7 +152,7 @@ class EnrichmentServiceTest {
                         ENRICHMENT_USER_QUERY, ENRICHMENT_JDK_VERSION, ENRICHMENT_CONTEXT_SNIPPETS));
 
         assertTrue(jsonContractFailure.getMessage().startsWith("LLM enrichment response was not valid JSON:"));
-        assertInstanceOf(JsonProcessingException.class, jsonContractFailure.getCause());
+        assertInstanceOf(JacksonException.class, jsonContractFailure.getCause());
     }
 
     @Test
@@ -170,7 +170,7 @@ class EnrichmentServiceTest {
                         ENRICHMENT_USER_QUERY, ENRICHMENT_JDK_VERSION, ENRICHMENT_CONTEXT_SNIPPETS));
 
         assertTrue(jsonContractFailure.getMessage().startsWith("LLM enrichment response was not valid JSON:"));
-        assertInstanceOf(JsonProcessingException.class, jsonContractFailure.getCause());
+        assertInstanceOf(JacksonException.class, jsonContractFailure.getCause());
     }
 
     @Test
@@ -195,7 +195,7 @@ class EnrichmentServiceTest {
                             ENRICHMENT_USER_QUERY, ENRICHMENT_JDK_VERSION, ENRICHMENT_CONTEXT_SNIPPETS));
 
             assertTrue(jsonContractFailure.getMessage().startsWith("LLM enrichment response was not valid JSON:"));
-            assertInstanceOf(JsonProcessingException.class, jsonContractFailure.getCause());
+            assertInstanceOf(JacksonException.class, jsonContractFailure.getCause());
         }
     }
 

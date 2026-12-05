@@ -8,7 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.williamcallahan.javachat.config.SystemPromptConfig;
 import com.williamcallahan.javachat.model.GuidedLesson;
 import com.williamcallahan.javachat.service.markdown.UnifiedMarkdownService;
@@ -27,6 +26,7 @@ import org.springframework.boot.test.autoconfigure.json.JsonTest;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import reactor.test.subscriber.TestSubscriber;
+import tools.jackson.databind.ObjectMapper;
 
 /** Verifies curated classpath lesson content remains the single source for guided lesson streaming. */
 @JsonTest

@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.web.client.RestClient;
 
 /**
  * Verifies that embedding client implementations surface upstream HTTP failures with status context.
@@ -29,7 +29,7 @@ class EmbeddingProviderFailureTest {
 
         try {
             LocalEmbeddingClient localClient =
-                    new LocalEmbeddingClient(baseUrl, "local-test-model", 12, 8, new RestTemplateBuilder());
+                    new LocalEmbeddingClient(baseUrl, "local-test-model", 12, 8, RestClient.builder());
             EmbeddingServiceUnavailableException thrown = assertThrows(
                     EmbeddingServiceUnavailableException.class,
                     () -> localClient.embed(

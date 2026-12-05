@@ -24,11 +24,10 @@ import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.boot.web.client.RestTemplateBuilder;
 import org.springframework.http.MediaType;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.client.MockRestServiceServer;
-import org.springframework.web.client.RestTemplate;
+import org.springframework.web.client.RestClient;
 
 /** Verifies audit discovery recognizes current and legacy parsed chunk names. */
 class AuditServiceTest {
@@ -121,9 +120,9 @@ class AuditServiceTest {
         when(collectionNames.getPdfs()).thenReturn("pdfs");
         QdrantRestConnection qdrantRestConnection =
                 new QdrantRestConnection(new QdrantConnectionProperties("localhost", 6334, false, ""));
-        RestTemplate restTemplate = new RestTemplate();
+        RestClient.Builder restClientBuilder = RestClient.builder();
         MockRestServiceServer qdrantServer =
-                MockRestServiceServer.bindTo(restTemplate).build();
+                MockRestServiceServer.bindTo(restClientBuilder).build();
         for (String collectionName : List.of("books", "docs", "articles", "pdfs")) {
             String points = collectionName.equals("docs")
                     ? "[{\"payload\":{\"url\":\"" + canonicalUrl + "\",\"hash\":\"" + canonicalHash + "\"}}]"
@@ -140,8 +139,8 @@ class AuditServiceTest {
                             "{\"result\":{\"points\":" + points + ",\"next_page_offset\":null}}",
                             MediaType.APPLICATION_JSON));
         }
-        AuditService auditService =
-                new AuditService(ingestionStorageServices, restTemplate, qdrantRestConnection, appProperties);
+        AuditService auditService = new AuditService(
+                ingestionStorageServices, restClientBuilder.build(), qdrantRestConnection, appProperties);
 
         var auditReport = auditService.auditByUrl(canonicalUrl);
 
@@ -178,7 +177,6 @@ class AuditServiceTest {
         when(collectionNames.getPdfs()).thenReturn("pdfs");
         QdrantRestConnection qdrantRestConnection =
                 new QdrantRestConnection(new QdrantConnectionProperties("localhost", 6334, false, ""));
-        return new AuditService(
-                ingestionStorageServices, new RestTemplateBuilder(), qdrantRestConnection, appProperties);
+        return new AuditService(ingestionStorageServices, RestClient.builder(), qdrantRestConnection, appProperties);
     }
 }

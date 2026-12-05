@@ -9,18 +9,18 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.williamcallahan.javachat.config.AppProperties;
 import com.williamcallahan.javachat.config.CacheConfig;
 import com.williamcallahan.javachat.domain.prompt.CompletionPrompt;
 import com.williamcallahan.javachat.model.Enrichment;
 import java.util.List;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration;
+import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import reactor.core.publisher.Mono;
+import tools.jackson.databind.json.JsonMapper;
 
 /** Verifies enrichment cache identity includes the retrieved context snippets. */
 class EnrichmentServiceCacheTest {
@@ -85,7 +85,7 @@ class EnrichmentServiceCacheTest {
 
         @Bean
         EnrichmentService enrichmentService(
-                ObjectMapper objectMapper, OpenAIStreamingService streamingService, AppProperties appProperties) {
+                JsonMapper objectMapper, OpenAIStreamingService streamingService, AppProperties appProperties) {
             return new EnrichmentService(objectMapper, streamingService, appProperties);
         }
 

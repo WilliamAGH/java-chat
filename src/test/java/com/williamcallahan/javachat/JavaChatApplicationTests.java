@@ -27,10 +27,10 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Answers;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.actuate.health.Status;
-import org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.health.contributor.Status;
+import org.springframework.boot.micrometer.metrics.test.autoconfigure.AutoConfigureMetrics;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.ApplicationContextInitializer;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.test.context.ContextConfiguration;
@@ -51,7 +51,7 @@ import org.springframework.test.web.servlet.MockMvc;
             "spring.ai.vectorstore.qdrant.use-tls=false"
         })
 @AutoConfigureMockMvc
-@AutoConfigureObservability
+@AutoConfigureMetrics
 @ContextConfiguration(initializers = JavaChatApplicationTests.ExternalServiceHealthLogCaptureInitializer.class)
 class JavaChatApplicationTests {
 

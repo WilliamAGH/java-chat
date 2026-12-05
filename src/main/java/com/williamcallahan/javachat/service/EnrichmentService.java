@@ -1,12 +1,5 @@
 package com.williamcallahan.javachat.service;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.StreamReadFeature;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.cfg.CoercionAction;
-import com.fasterxml.jackson.databind.cfg.CoercionInputShape;
-import com.fasterxml.jackson.databind.type.LogicalType;
 import com.williamcallahan.javachat.config.AppProperties;
 import com.williamcallahan.javachat.domain.prompt.CompletionPrompt;
 import com.williamcallahan.javachat.model.Enrichment;
@@ -15,6 +8,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.StreamReadFeature;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.cfg.CoercionAction;
+import tools.jackson.databind.cfg.CoercionInputShape;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.type.LogicalType;
 
 /**
  * Generates enrichment metadata by prompting the LLM with contextual snippets.
@@ -31,13 +32,15 @@ public class EnrichmentService {
      * Creates the enrichment service with JSON handling and LLM access.
      */
     public EnrichmentService(
-            ObjectMapper objectMapper, OpenAIStreamingService openAIStreamingService, AppProperties appProperties) {
-        this.objectMapper = objectMapper.copy().enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION.mappedFeature());
-        this.objectMapper
-                .coercionConfigFor(LogicalType.Textual)
-                .setCoercion(CoercionInputShape.Boolean, CoercionAction.Fail)
-                .setCoercion(CoercionInputShape.Float, CoercionAction.Fail)
-                .setCoercion(CoercionInputShape.Integer, CoercionAction.Fail);
+            JsonMapper objectMapper, OpenAIStreamingService openAIStreamingService, AppProperties appProperties) {
+        this.objectMapper = objectMapper
+                .rebuild()
+                .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+                .withCoercionConfig(LogicalType.Textual, coercionConfig -> coercionConfig
+                        .setCoercion(CoercionInputShape.Boolean, CoercionAction.Fail)
+                        .setCoercion(CoercionInputShape.Float, CoercionAction.Fail)
+                        .setCoercion(CoercionInputShape.Integer, CoercionAction.Fail))
+                .build();
         this.openAIStreamingService = openAIStreamingService;
         this.enrichmentTemperature = appProperties.getLlm().getTemperature();
         this.enrichmentOutputTokenBudget = appProperties.getLlm().getEnrichmentOutputTokenBudget();
@@ -103,7 +106,7 @@ public class EnrichmentService {
             if (enrichment.getReminders() == null) enrichment.setReminders(List.of());
             if (enrichment.getBackground() == null) enrichment.setBackground(List.of());
             return enrichment.sanitized();
-        } catch (JsonProcessingException jsonParseException) {
+        } catch (JacksonException jsonParseException) {
             throw new IllegalStateException(
                     "LLM enrichment response was not valid JSON: " + jsonParseException.getMessage(),
                     jsonParseException);

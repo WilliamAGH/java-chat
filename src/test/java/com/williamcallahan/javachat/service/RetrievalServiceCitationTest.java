@@ -9,8 +9,6 @@ import static org.mockito.Mockito.mock;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.williamcallahan.javachat.config.AppProperties;
 import com.williamcallahan.javachat.config.DocsSourceRegistry;
 import com.williamcallahan.javachat.model.Citation;
@@ -21,6 +19,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.ai.document.Document;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.json.JsonTest;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /** Verifies citation URL projection, deduplication identity, JSON shape, and conversion failures. */
 @JsonTest
@@ -151,8 +151,8 @@ class RetrievalServiceCitationTest {
                 .getFirst();
         JsonNode citationJson = objectMapper.valueToTree(projectedCitation);
 
-        assertEquals(citationPageUrl, citationJson.path("url").textValue());
-        assertEquals(encodedCitationAnchor, citationJson.path("anchor").textValue());
+        assertEquals(citationPageUrl, citationJson.path("url").stringValue());
+        assertEquals(encodedCitationAnchor, citationJson.path("anchor").stringValue());
     }
 
     @Test

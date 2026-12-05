@@ -14,7 +14,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder;
-import org.springframework.boot.http.client.ClientHttpRequestFactorySettings;
+import org.springframework.boot.http.client.HttpClientSettings;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
@@ -80,7 +80,7 @@ public class ClerkApiKeyVerifier implements ApiKeyLifecycle {
         this(
                 restClientBuilder
                         .requestFactory(ClientHttpRequestFactoryBuilder.detect()
-                                .build(ClientHttpRequestFactorySettings.defaults()
+                                .build(HttpClientSettings.defaults()
                                         .withTimeouts(CLERK_CONNECT_TIMEOUT, CLERK_READ_TIMEOUT)))
                         .build(),
                 clerkSecretKey);

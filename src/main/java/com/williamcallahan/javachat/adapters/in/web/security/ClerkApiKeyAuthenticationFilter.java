@@ -1,6 +1,5 @@
 package com.williamcallahan.javachat.adapters.in.web.security;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.williamcallahan.javachat.application.auth.ApiKeyLifecycle;
@@ -24,6 +23,7 @@ import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.web.filter.OncePerRequestFilter;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Authenticates callers presenting a personal Clerk API key as a bearer token.
