@@ -8,8 +8,8 @@
 # Base images pull through the registry mirror named by BASE_REGISTRY; anonymous public.ecr.aws pulls hit 429 data limits in CI.
 # Note: Requires DOCKER_BUILDKIT=1 for cache mount support
 
-# The mirror host has no default, so a build without --build-arg BASE_REGISTRY=<host> fails at the first FROM.
-ARG BASE_REGISTRY
+# CI overrides this public default with the configured registry mirror.
+ARG BASE_REGISTRY=docker.io
 
 # ================================
 # FRONTEND BUILD STAGE
