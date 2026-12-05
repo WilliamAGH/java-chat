@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.ObjectWriter;
 import com.openai.errors.OpenAIServiceException;
 import com.williamcallahan.javachat.application.streaming.ReportedStreamingFailure;
 import com.williamcallahan.javachat.service.HybridSearchPartialFailureException;
+import com.williamcallahan.javachat.support.FailureCauseChain;
 import com.williamcallahan.javachat.support.StructuredLogValue;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -148,16 +149,10 @@ public class SseSupport {
                 .map(reportedFailure -> errorEvents.contextWrite(
                         streamContext -> streamContext.put(ReportedStreamingFailure.class, reportedFailure)))
                 .orElse(errorEvents);
-        Set<Throwable> inspectedFailures = Collections.newSetFromMap(new IdentityHashMap<>());
-        Throwable failureCause = searchFailure;
-        while (failureCause != null && inspectedFailures.add(failureCause)) {
-            if (failureCause instanceof OpenAIServiceException providerFailure) {
-                return correlatedErrors.contextWrite(
-                        streamContext -> streamContext.put(OpenAIServiceException.class, providerFailure));
-            }
-            failureCause = failureCause.getCause();
-        }
-        return correlatedErrors;
+        return FailureCauseChain.find(searchFailure, OpenAIServiceException.class)
+                .map(providerFailure -> correlatedErrors.contextWrite(
+                        streamContext -> streamContext.put(OpenAIServiceException.class, providerFailure)))
+                .orElse(correlatedErrors);
     }
 
     /**
