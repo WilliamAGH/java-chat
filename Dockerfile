@@ -31,13 +31,15 @@ COPY Dockerfile /app/Dockerfile
 COPY docs/getting-started.md /app/docs/getting-started.md
 
 # Vite inlines VITE_-prefixed variables at build time, so the Clerk publishable
-# key must be present in this stage; the runtime stage never sees it. Clerk
-# publishable keys are public by design (they ship inside the browser bundle),
-# which is why this is a plain ARG rather than a BuildKit secret. Declared last
-# so a key change invalidates only the build layer below it. Left unset, the
+# key must be present in this stage; the runtime stage never sees it. The key is
+# mounted as a BuildKit secret so it is never an ARG or ENV in image metadata.
+# BuildKit does not hash secret contents into the layer cache key, so the build
+# also takes a non-secret SHA-256 fingerprint of the key as an ARG: a changed
+# key changes the fingerprint and invalidates this layer. Left unset, the
 # frontend starts with authentication disabled (clerkAuthentication.svelte.ts).
-ARG VITE_CLERK_PUBLISHABLE_KEY
-RUN npm run validate && npm run test && npm run build
+ARG CLERK_PUBLISHABLE_FINGERPRINT
+RUN --mount=type=secret,id=vite_clerk_publishable_key,env=VITE_CLERK_PUBLISHABLE_KEY \
+    npm run validate && npm run test && npm run build
 
 # ================================
 # BACKEND BUILD STAGE
