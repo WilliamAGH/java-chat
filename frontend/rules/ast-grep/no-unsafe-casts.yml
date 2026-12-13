@@ -1,12 +1,12 @@
-# [RC1b] No Unsafe Casts
+# [SS0c] No Unsafe Casts
 # No `as unknown as T` casts or unsafe external data casts.
 # External data (JSON.parse, .json()) must use Zod validation, not type casts.
-# See AGENTS.md [RC1b], [ZA1e]
+# See global [SS0c] and AGENTS.md [FV1a]
 
 id: no-unsafe-casts
 language: tsx
 severity: error
-message: "[RC1b] Unsafe cast. Fix: use Zod schema.safeParse() for external data, fix types upstream for internal code | Docs: AGENTS.md#RC1b"
+message: "[SS0c] Unsafe cast. Fix: use Zod schema.safeParse() for external data, fix types upstream for internal code | See global [SS0c], AGENTS.md [FV1a]"
 
 rule:
   any:

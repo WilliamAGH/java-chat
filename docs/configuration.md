@@ -51,7 +51,7 @@ application-owned `app.embeddings.model` and intent-specific tier described belo
 ## Embeddings
 
 Gateway embeddings are configured by `EmbeddingConfig`.
-Runtime fallback and error swallowing are disallowed per [AGENTS.md](../AGENTS.md) ([RC1a], [RC1c], [RC1e]).
+Runtime fallback and error swallowing are disallowed per global `[RC0b]` and [AGENTS.md](../AGENTS.md) (`[LM1b]`).
 Using fallback embeddings or suppressing provider failures is an explicit [AGENTS.md](../AGENTS.md) violation.
 If a provider is unreachable or returns an HTTP error, the failure is surfaced immediately
 and ingestion/retrieval stops so invalid vectors are never cached.

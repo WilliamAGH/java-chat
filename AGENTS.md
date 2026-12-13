@@ -56,6 +56,14 @@ alwaysApply: true
 - [MD1d] **Separation**: Backend owns structure; frontend owns presentation.
 - [MD1e] **Fail-Safe**: Degrade gracefully on malformed Markdown input without crashing.
 
+## [SS1] Direct Ownership & Boundary Locality
+
+- [SS1a] **Direct Owner**: Put each behavior and business rule with its closest production owner rather than introducing a central owner merely because multiple consumers share equivalent shapes.
+- [SS1b] **No Invented Schema Machinery**: Do not create manifests, catalogs, contracts, registries, or metadata layers solely to claim SSOT, enumerate field inventories, share shapes across languages, prove parity, or support tests.
+- [SS1c] **Boundary-Local Duplication**: Duplicate a small, stable declaration at a genuine boundary (HTTP, persistence, CLI, frontend, or test) when direct typed code is clearer than invented schema machinery; keep it local and delete it when obsolete.
+- [SS1g] **No Positional-Null Sludge**: Do not write constructor or factory calls with repeated placeholder `null` arguments; use named factories, builders, or parameter objects (including in shared Java test fixtures).
+- [SS1j] **No Fabricated Sharing**: Cross-language code uses native boundary types without shared metadata, generated mirrors, or parity tests added merely because fields align.
+
 ## [AR1] Architecture, Spring & Java Conventions
 
 - [AR1a] **Controllers (`adapters/in/web`)**: Translate HTTP to domain, validate `@RequestBody` parameters with `@Valid` ([TY1]), delegate to one use case, and return `ResponseEntity`; no repository calls or business logic.
@@ -65,6 +73,13 @@ alwaysApply: true
 - [AR1e] **Spring DI & Configuration**: Use constructor injection only and keep services stateless. Inject Spring-managed `ObjectMapper`, `RestTemplate`, and `HttpClient` beans instead of instantiating them manually. Bind custom `app.*` properties in `AppProperties` via `@ConfigurationProperties`. Deserialize JSON with typed classes or `TypeReference<T>`, never `Object.class` ([TY1]).
 - [NO1] **Null & Optional**: Public methods do not return `null`; return `Optional<T>` for nullable singletons and `List.of()`/`Set.of()`/`Map.of()` for empty collections. Do not accept `Optional` parameters in business logic (accept nullable `T` and unwrap at call sites with `.orElse(null)`). Use `Optional.map`/`flatMap`/`orElseThrow` over `isPresent()`/`get()`.
 - [CS1g] **Magic Literals**: Define named constants instead of inline magic numbers (other than `0`, `1`, `-1`).
+
+## [TY1] Type Safety & Boundary Validation
+
+- [TY1a] **Strict Generics & No `any`**: Do not use raw Java generics (`List` without `<T>`) or explicit TypeScript `any`; use concrete types, generic constraints, or `unknown` validated with Zod at boundaries.
+- [TY1b] **No Unchecked Casts & Validated Inputs**: Guard conversions explicitly (e.g., `Number::intValue`) and annotate Spring `@RequestBody` parameters with `@Valid`.
+- [TY1c] **No Suppressions & Typed Schemas**: Do not use `@SuppressWarnings` to silence lint checks; in frontend schema directories, infer types via `z.infer<>` and avoid `ZodTypeAny` or default `unknown` generics.
+- [TY1d] **Typed Deserialization**: Avoid `Map<String, Object>` and `readValue(..., Object.class)`; deserialize JSON into typed records, classes, or `TypeReference<T>`.
 
 ## [FV1] Frontend Validation (Zod)
 
@@ -88,9 +103,11 @@ alwaysApply: true
 
 ## [TL1] Tooling, Verification & Browser Boundary
 
-- [TL1a] **Integration Branch & Hooks**: `dev` is the integration branch. Git hooks use lefthook (`brew install lefthook`, then `make hooks`).
-- [TL1b] **Commands**: `make build` (`./gradlew build`), `make test` (`./gradlew test --tests ClassName`), `make run`, `make dev`, `make compose-up` / `make compose-down` (`docker compose up -d` for Qdrant).
-- [TL1c] **Live Endpoints**: Health `GET http://localhost:8080/actuator/health`; ingest `curl -X POST http://localhost:8080/api/ingest ...`; stream `curl -N http://localhost:8080/api/chat/stream ...`.
-- [VR1k] **JShell Probe Lane**: `make probe FILE=<path outside the repo>/check.jsh` runs `jshell` against already-compiled `build/classes` without invoking Gradle. Probes see built bytecode only; recompile via `make build` if the lane prints `STALE`. Keep probe snippets outside every checkout/worktree, and do not add a Gradle task to support this lane (Gradle stale-output cleanup empties `build/classes`).
+- [TL1a] **Commands**: `make build` (`frontend-build` + `./gradlew build -x test`), `./gradlew build` (full build with tests), `make test` (`test-shell` + `.env` + `./gradlew --no-daemon cleanTest test`), `./gradlew test --tests ClassName` (targeted Java tests), `make run`, `make dev`, `make compose-up`, `make compose-down`.
+- [TL1b] **Docker**: `docker compose up -d` for the Qdrant vector store.
+- [TL1c] **Ingest**: `curl -X POST http://localhost:8080/api/ingest ...`.
+- [TL1d] **Stream & Health**: `curl -N http://localhost:8080/api/chat/stream ...`; health `GET http://localhost:8080/actuator/health`.
+- [TL1f] **Integration Branch & Hooks**: `dev` is the integration branch. Git hooks use lefthook (`brew install lefthook`, then `make hooks`).
+- [VR1k] **JShell Probe Lane**: `make probe FILE=<path outside the repo>/check.jsh` runs `jshell` against already-compiled `build/classes` without invoking Gradle. Probes see built bytecode only; recompile via `make build` if the lane prints `STALE`. Keep probe snippets outside every checkout/worktree. Third-party types are absent from the probe classpath: append cache JARs per [DS1], or verify against the running app (`make run`). Do not add a Gradle task to support this lane (Gradle stale-output cleanup empties `build/classes`).
 - [BR1a] **Browser Tests**: `make test` and `npm test` are browser-free. Playwright runs only via explicit `npm run test:browser` or GitHub CI; `frontend/playwright.config.ts` enforces the browser-process guard before server or browser startup.
 - [DS1] **Dependency Source Inspection**: Inspect Gradle cache `*-sources.jar` files (`~/.gradle/caches/modules-2/files-2.1`) via `unzip -l` and `unzip -p <jar> <file>` (or pipe into `ast-grep --lang java --stdin`) without full extraction. Scope `ast-grep` on frontend dependencies to a single package (`frontend/node_modules/<package>`).
