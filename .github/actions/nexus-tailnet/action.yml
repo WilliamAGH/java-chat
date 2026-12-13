@@ -1,0 +1,41 @@
+name: Reach the private registries over the tailnet
+description: >-
+  Joins an ephemeral tailnet node with this job's GitHub OIDC token and sends HTTPS connections for the
+  given registry hosts, and only those names, to the registry-only listener on one tailnet peer; a co-hosted name
+  keeps its normal route. A BuildKit builder must use the host network (`driver-opts: network=host`) to see the
+  redirect. The job needs id-token: write.
+  Pair every use with the cleanup step (`uses: ./.github/actions/nexus-tailnet/leave`) under `if: always()`.
+inputs:
+  client-id:
+    description: Client ID of the tailnet trust credential bound to this job's environment.
+    required: true
+  audience:
+    description: Audience generated for that trust credential.
+    required: true
+  tags:
+    description: Tag the ephemeral node carries, which the tailnet grants registry access.
+    required: true
+  peer:
+    description: Tailnet host name of the registry listener.
+    required: true
+  registries:
+    description: Space-separated registry host names to redirect.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Join the tailnet
+      shell: bash
+      env:
+        NEXUS_TAILNET_CLIENT_ID: ${{ inputs.client-id }}
+        NEXUS_TAILNET_AUDIENCE: ${{ inputs.audience }}
+        NEXUS_TAILNET_TAGS: ${{ inputs.tags }}
+      run: bash "${GITHUB_ACTION_PATH}/../../../scripts/nexus-tailnet.sh" join
+    - name: Redirect the registry connections
+      shell: bash
+      env:
+        PEER: ${{ inputs.peer }}
+        REGISTRIES: ${{ inputs.registries }}
+      run: |
+        read -r -a hosts <<<"${REGISTRIES}"
+        bash "${GITHUB_ACTION_PATH}/../../../scripts/nexus-tailnet.sh" redirect "${PEER}" "${hosts[@]}"

@@ -208,6 +208,47 @@ jobs:
           env-slug: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
           secret-path: /
 
+      - name: Select base-image registry route
+        id: registry-route
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          NEXUS_TAILNET_PEER: ${{ vars.NEXUS_TAILNET_PEER }}
+          NEXUS_TAILNET_CLIENT_ID: ${{ vars[format('NEXUS_TAILNET_CLIENT_ID_{0}', github.event_name == 'workflow_dispatch' && 'DISPATCH' || 'PUSH')] }}
+          NEXUS_TAILNET_AUDIENCE: ${{ vars[format('NEXUS_TAILNET_AUDIENCE_{0}', github.event_name == 'workflow_dispatch' && 'DISPATCH' || 'PUSH')] }}
+        run: |
+          # Pull requests and environments without tailnet OIDC trust variables fall back to
+          # Docker Hub so smoke verification runs without hitting 403 on the private mirror.
+          if [[ "$EVENT_NAME" != "pull_request" && -n "$NEXUS_TAILNET_PEER" && -n "$NEXUS_TAILNET_CLIENT_ID" && -n "$NEXUS_TAILNET_AUDIENCE" ]]; then
+            printf 'use-tailnet=true\n' >>"$GITHUB_OUTPUT"
+          else
+            printf 'use-tailnet=false\n' >>"$GITHUB_OUTPUT"
+            printf 'BASE_REGISTRY=docker.io\n' >>"$GITHUB_ENV"
+          fi
+
+      - name: Reach the base-image registry over the tailnet
+        if: steps.registry-route.outputs.use-tailnet == 'true'
+        uses: ./.github/actions/nexus-tailnet
+        with:
+          client-id: ${{ vars[format('NEXUS_TAILNET_CLIENT_ID_{0}', github.event_name == 'workflow_dispatch' && 'DISPATCH' || 'PUSH')] }}
+          audience: ${{ vars[format('NEXUS_TAILNET_AUDIENCE_{0}', github.event_name == 'workflow_dispatch' && 'DISPATCH' || 'PUSH')] }}
+          tags: tag:ci-registry
+          peer: ${{ vars.NEXUS_TAILNET_PEER }}
+          registries: ${{ env.BASE_REGISTRY }}
+
+      - name: Set up Docker Buildx
+        if: steps.registry-route.outputs.use-tailnet == 'true'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+        with:
+          driver-opts: network=host
+
+      - name: Log in to the base-image registry
+        if: steps.registry-route.outputs.use-tailnet == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ${{ env.BASE_REGISTRY }}
+          username: ${{ secrets.REGISTRY_USERNAME }}
+          password: ${{ secrets.REGISTRY_PASSWORD }}
+
       - name: Build image from pinned Liberica stages
         run: |
           docker buildx build --load \
@@ -227,6 +268,10 @@ jobs:
             java-chat-ingestion:ci \
             -c 'set -euo pipefail; source /app/scripts/lib/common_qdrant.sh; acquire_qdrant_writer_lease; test "$QDRANT_WRITER_LEASE_DESCRIPTOR" = 9'
           docker run --rm java-chat-ingestion:ci --help | grep --fixed-strings 'Usage:'
+
+      - name: Leave the tailnet
+        if: always() && steps.registry-route.outputs.use-tailnet == 'true'
+        uses: ./.github/actions/nexus-tailnet/leave
 
       - name: Start pinned Qdrant dependency
         run: |
@@ -399,13 +444,34 @@ jobs:
       - *mask-infisical-cloudflare-credentials
       - *registry-hosts
 
+      # The private registries refuse GitHub-hosted runners' public addresses. Join the tailnet
+      # as an ephemeral node with GitHub OIDC and route only registry HTTPS to the tailnet listener.
+      - name: Reach the registries over the tailnet
+        uses: ./.github/actions/nexus-tailnet
+        with:
+          client-id: ${{ vars[format('NEXUS_TAILNET_CLIENT_ID_{0}', github.event_name == 'workflow_dispatch' && 'DISPATCH' || 'PUSH')] }}
+          audience: ${{ vars[format('NEXUS_TAILNET_AUDIENCE_{0}', github.event_name == 'workflow_dispatch' && 'DISPATCH' || 'PUSH')] }}
+          tags: tag:ci-registry
+          peer: ${{ vars.NEXUS_TAILNET_PEER }}
+          registries: ${{ env.IMAGE_REGISTRY }} ${{ env.BASE_REGISTRY }}
+
+      # BuildKit shares the runner network and /etc/hosts so it resolves the redirected registry hosts.
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+        with:
+          driver-opts: network=host
 
       - name: Log in to the image registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ${{ env.IMAGE_REGISTRY }}
+          username: ${{ secrets.REGISTRY_USERNAME }}
+          password: ${{ secrets.REGISTRY_PASSWORD }}
+
+      - name: Log in to the base-image registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ${{ env.BASE_REGISTRY }}
           username: ${{ secrets.REGISTRY_USERNAME }}
           password: ${{ secrets.REGISTRY_PASSWORD }}
 
@@ -433,6 +499,10 @@ jobs:
           outputs: type=image,name=${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=${{ github.ref_name }}-${{ matrix.runner }}
           cache-to: type=gha,mode=max,scope=${{ github.ref_name }}-${{ matrix.runner }}
+
+      - name: Leave the tailnet
+        if: always()
+        uses: ./.github/actions/nexus-tailnet/leave
 
       - name: Record platform digest
         env:

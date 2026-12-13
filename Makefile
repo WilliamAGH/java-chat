@@ -36,6 +36,7 @@ test-shell: ## Run deterministic ingestion and fetch shell contract tests
 	bash scripts/test_local_embedding_status.sh
 	bash scripts/test_make_local_qdrant_bootstrap.sh
 	bash scripts/test_make_port_safety.sh
+	bash scripts/test_nexus_tailnet.sh
 	bash scripts/test_process_all_to_qdrant_environment.sh
 	bash scripts/test_process_all_to_qdrant_postconditions.sh
 	bash scripts/test_prune_retired_java_api_vectors.sh

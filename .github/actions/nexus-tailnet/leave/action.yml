@@ -1,0 +1,7 @@
+name: Leave the tailnet
+description: Removes the registry redirect and leaves the tailnet. Safe when the job never joined.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: bash "${GITHUB_ACTION_PATH}/../../../../scripts/nexus-tailnet.sh" leave
