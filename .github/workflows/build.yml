@@ -212,13 +212,14 @@ jobs:
         id: registry-route
         env:
           EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
           NEXUS_TAILNET_PEER: ${{ vars.NEXUS_TAILNET_PEER }}
           NEXUS_TAILNET_CLIENT_ID: ${{ vars[format('NEXUS_TAILNET_CLIENT_ID_{0}', github.event_name == 'workflow_dispatch' && 'DISPATCH' || 'PUSH')] }}
           NEXUS_TAILNET_AUDIENCE: ${{ vars[format('NEXUS_TAILNET_AUDIENCE_{0}', github.event_name == 'workflow_dispatch' && 'DISPATCH' || 'PUSH')] }}
         run: |
-          # Pull requests and environments without tailnet OIDC trust variables fall back to
-          # Docker Hub so smoke verification runs without hitting 403 on the private mirror.
-          if [[ "$EVENT_NAME" != "pull_request" && -n "$NEXUS_TAILNET_PEER" && -n "$NEXUS_TAILNET_CLIENT_ID" && -n "$NEXUS_TAILNET_AUDIENCE" ]]; then
+          # Pull requests, non-release branches, and environments without tailnet OIDC trust
+          # variables fall back to Docker Hub so smoke verification runs without hitting 403.
+          if [[ "$EVENT_NAME" == "push" && ( "$REF_NAME" == "dev" || "$REF_NAME" == "main" ) && -n "$NEXUS_TAILNET_PEER" && -n "$NEXUS_TAILNET_CLIENT_ID" && -n "$NEXUS_TAILNET_AUDIENCE" ]]; then
             printf 'use-tailnet=true\n' >>"$GITHUB_OUTPUT"
           else
             printf 'use-tailnet=false\n' >>"$GITHUB_OUTPUT"
