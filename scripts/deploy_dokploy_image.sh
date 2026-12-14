@@ -18,6 +18,12 @@ if [[ ! "$DOKPLOY_URL" =~ ^https://([a-zA-Z0-9.-]+)(:443)?/?$ ]]; then
 fi
 dokploy_host="${BASH_REMATCH[1]}"
 dokploy_api="${DOKPLOY_URL%/}/api"
+if [[ ! "$PUBLIC_URL" =~ ^https://([a-zA-Z0-9.-]+)(:443)?/?$ ]]; then
+  printf 'PUBLIC_URL must be the HTTPS origin on port 443.\n' >&2
+  exit 1
+fi
+public_host="${BASH_REMATCH[1]}"
+public_origin="${PUBLIC_URL%/}"
 private_host="${1:-}"
 if [[ -n "$private_host" && ! "$private_host" =~ ^[a-zA-Z0-9.-]+\.ts\.net$ ]]; then
   printf 'The private Dokploy host must be a Tailscale DNS name.\n' >&2
@@ -115,16 +121,25 @@ if [[ "$deployment_status" != "done" ]]; then
 fi
 
 # Dokploy records `done` once Swarm accepts the update; the rollout is proven
-# only when the public endpoint reports the deployed commit.
+# only when the endpoint reports the deployed commit. Route the probe through
+# the private ingress host when provided so tailnet-gated environments verify
+# over the same network the deployment runner already joined.
+probe_curl_args=(
+  --silent --connect-timeout 5 --max-time 15
+  --proto '=https'
+)
+if [[ -n "$private_host" ]]; then
+  probe_curl_args+=(--connect-to "${public_host}:443:${private_host}:443" --noproxy '*')
+fi
 served_commit=""
 for _ in $(seq 1 90); do
-  served_commit="$(curl --silent --connect-timeout 5 --max-time 15 "${PUBLIC_URL}/actuator/info" \
+  served_commit="$(curl --disable "${probe_curl_args[@]}" "${public_origin}/actuator/info" \
     | jq --raw-output '.deployment.commit // empty' 2>/dev/null || true)"
   if [[ "$served_commit" == "$SOURCE_COMMIT" ]]; then
-    printf '%s serves %s from %s\n' "$PUBLIC_URL" "$SOURCE_COMMIT" "$IMAGE_REFERENCE"
+    printf '%s serves %s from %s\n' "$public_origin" "$SOURCE_COMMIT" "$IMAGE_REFERENCE"
     exit 0
   fi
   sleep 10
 done
-printf '%s still serves %s, expected %s\n' "$PUBLIC_URL" "${served_commit:-nothing}" "$SOURCE_COMMIT" >&2
+printf '%s still serves %s, expected %s\n' "$public_origin" "${served_commit:-nothing}" "$SOURCE_COMMIT" >&2
 exit 1
