@@ -125,21 +125,37 @@ fi
 # the private ingress host when provided so tailnet-gated environments verify
 # over the same network the deployment runner already joined.
 probe_curl_args=(
-  --silent --connect-timeout 5 --max-time 15
-  --proto '=https'
+  --silent --show-error --connect-timeout 5 --max-time 15
+  --proto '=https' --write-out '%{http_code}'
 )
 if [[ -n "$private_host" ]]; then
   probe_curl_args+=(--connect-to "${public_host}:443:${private_host}:443" --noproxy '*')
 fi
 served_commit=""
+last_probe_detail="no response"
+probe_deadline=$((SECONDS + 900))
 for _ in $(seq 1 90); do
-  served_commit="$(curl --disable "${probe_curl_args[@]}" "${public_origin}/actuator/info" \
-    | jq --raw-output '.deployment.commit // empty' 2>/dev/null || true)"
+  probe_body="$(mktemp)"
+  probe_error="$(mktemp)"
+  if probe_http_status="$(curl --disable "${probe_curl_args[@]}" \
+    --output "$probe_body" "${public_origin}/actuator/info" 2>"$probe_error")"; then
+    served_commit="$(jq --raw-output '.deployment.commit // empty' "$probe_body" 2>/dev/null || true)"
+    last_probe_detail="HTTP ${probe_http_status:-unknown}"
+  else
+    served_commit=""
+    probe_error_text="$(tr '\n' ' ' <"$probe_error" | sed 's/[[:space:]]\+/ /g; s/^ //; s/ $//')"
+    last_probe_detail="curl error: ${probe_error_text:-unknown}"
+  fi
+  rm -f "$probe_body" "$probe_error"
   if [[ "$served_commit" == "$SOURCE_COMMIT" ]]; then
     printf '%s serves %s from %s\n' "$public_origin" "$SOURCE_COMMIT" "$IMAGE_REFERENCE"
     exit 0
   fi
+  if (( SECONDS >= probe_deadline )); then
+    break
+  fi
   sleep 10
 done
-printf '%s still serves %s, expected %s\n' "$public_origin" "${served_commit:-nothing}" "$SOURCE_COMMIT" >&2
+printf '%s still serves %s (last probe: %s), expected %s\n' \
+  "$public_origin" "${served_commit:-nothing}" "$last_probe_detail" "$SOURCE_COMMIT" >&2
 exit 1
