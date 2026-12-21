@@ -13,7 +13,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
@@ -41,9 +40,6 @@ public final class LlmGatewayClientHost {
     /** Written by the runtime and ingestion Dockerfile stages: its presence means this process runs in the image. */
     static final Path CONTAINER_IMAGE_MARKER_PATH = Path.of("/etc/aventure/container-image");
 
-    /** Optional environment fallback when deployed on runtimes without a bind-mounted node-name file. */
-    static final String NODE_NAME_ENV_VAR = "AVENTURE_NODE_NAME";
-
     private static final int NODE_NAME_MARKER_MAX_BYTES = 64;
     private static final Pattern DNS_LABEL_PATTERN = Pattern.compile("[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?");
     private static final String NODE_NAME_TRAILING_LINE_FEED = "\n";
@@ -55,8 +51,7 @@ public final class LlmGatewayClientHost {
         private static final Optional<String> CLIENT_HOST = resolve(
                 LlmGatewayClientHost::localHostName,
                 NODE_NAME_MARKER_PATH,
-                Files.exists(CONTAINER_IMAGE_MARKER_PATH),
-                System::getenv);
+                Files.exists(CONTAINER_IMAGE_MARKER_PATH));
     }
 
     /**
@@ -82,14 +77,6 @@ public final class LlmGatewayClientHost {
      */
     static Optional<String> resolve(
             Supplier<Optional<String>> platformHostName, Path nodeNameMarker, boolean containerized) {
-        return resolve(platformHostName, nodeNameMarker, containerized, name -> null);
-    }
-
-    static Optional<String> resolve(
-            Supplier<Optional<String>> platformHostName,
-            Path nodeNameMarker,
-            boolean containerized,
-            Function<String, String> envReader) {
         byte[] markerBytes;
         try {
             if (!Files.readAttributes(nodeNameMarker, BasicFileAttributes.class).isRegularFile()) {
@@ -100,10 +87,6 @@ public final class LlmGatewayClientHost {
             }
         } catch (NoSuchFileException missingMarker) {
             if (containerized) {
-                Optional<String> envHost = readNodeNameEnv(envReader);
-                if (envHost.isPresent()) {
-                    return envHost;
-                }
                 return omitted(nodeNameMarker, "it is not mounted in this container");
             }
             return platformHostName
@@ -129,22 +112,6 @@ public final class LlmGatewayClientHost {
                     "it must hold one lowercase DNS label (a-z, 0-9, hyphen) and at most one trailing line feed");
         }
         return Optional.of(nodeName);
-    }
-
-    private static Optional<String> readNodeNameEnv(Function<String, String> envReader) {
-        String raw = envReader.apply(NODE_NAME_ENV_VAR);
-        if (raw == null) {
-            return Optional.empty();
-        }
-        String trimmed = raw.trim();
-        if (trimmed.isEmpty() || trimmed.length() > NODE_NAME_MARKER_MAX_BYTES) {
-            return Optional.empty();
-        }
-        String normalized = trimmed.toLowerCase(Locale.ROOT);
-        if (!DNS_LABEL_PATTERN.matcher(normalized).matches()) {
-            return Optional.empty();
-        }
-        return Optional.of(normalized);
     }
 
     private static Optional<String> localHostName() {
