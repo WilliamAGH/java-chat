@@ -49,9 +49,7 @@ public final class LlmGatewayClientHost {
     /** Holds the process-wide reading, computed on first use and kept for the process's life. */
     private static final class ProcessClientHost {
         private static final Optional<String> CLIENT_HOST = resolve(
-                LlmGatewayClientHost::localHostName,
-                NODE_NAME_MARKER_PATH,
-                Files.exists(CONTAINER_IMAGE_MARKER_PATH));
+                LlmGatewayClientHost::localHostName, NODE_NAME_MARKER_PATH, Files.exists(CONTAINER_IMAGE_MARKER_PATH));
     }
 
     /**
