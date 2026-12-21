@@ -1,14 +1,14 @@
-# [AB1a] No Anemic Type Aliases
+# [SS0f] No Anemic Type Aliases
 # Do not add type aliases that only rename without adding behavior.
 # If types need different semantics, define a new schema.
 # If they're the same, use the original type directly.
-# See AGENTS.md [AB1a]
+# See global rules [SS0f]
 
 id: no-anemic-type-alias
 language: tsx
 severity: warning
 message: |
-  [AB1a] Anemic type alias detected: `export type X = Y;`
+  [SS0f] Anemic type alias detected: `export type X = Y;`
   Type aliases that only rename without transformation add no value.
 
   Options:

@@ -8,26 +8,29 @@ on:
         type: string
 
 jobs:
-  deploy:
+  # Separate jobs keep the registry tailnet identity (tag:ci-registry) isolated from the
+  # Dokploy deployment identity (tag:javachat-deploy) with no shared tailscaled state.
+  publish-index:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    environment:
-      name: ${{ github.ref_name == 'main' && 'production' || 'development' }}
-      url: ${{ github.ref_name == 'main' && 'https://javachat.ai' || 'https://dev.javachat.ai' }}
+    environment: ${{ github.ref_name == 'main' && 'production' || 'development' }}
     permissions:
       contents: read
       id-token: write
-    concurrency:
-      group: dokploy-${{ github.ref_name }}
-      cancel-in-progress: false
+    outputs:
+      # Output only the content-addressed digest: IMAGE_REGISTRY is masked by Infisical, and
+      # GitHub Actions strips job outputs containing any masked value.
+      digest: ${{ steps.index.outputs.digest }}
 
     steps:
-      - name: Checkout code
+      - &checkout
+        name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
 
-      - name: Mask Infisical Cloudflare credential values
+      - &mask-infisical-cloudflare-credentials
+        name: Mask Infisical Cloudflare credential values
         env:
           ACCESS_HEADERS: ${{ secrets.INFISICAL_CLOUDFLARE_ACCESS_HEADERS }}
         run: |
@@ -39,7 +42,8 @@ jobs:
             esac
           done <<< "$ACCESS_HEADERS"
 
-      - name: Load registry hosts from Infisical
+      - &registry-hosts
+        name: Load registry hosts from Infisical
         uses: Infisical/secrets-action@d2e351f16c6ca20d17c85e6c992e04bdeb64e87d # v1.0.18
         with:
           method: oidc
@@ -55,6 +59,15 @@ jobs:
         with:
           path: ${{ runner.temp }}/digests
           pattern: image-digest-*
+
+      - name: Reach the image registry over the tailnet
+        uses: ./.github/actions/nexus-tailnet
+        with:
+          client-id: ${{ vars[format('NEXUS_TAILNET_CLIENT_ID_{0}', github.event_name == 'workflow_dispatch' && 'DISPATCH' || 'PUSH')] }}
+          audience: ${{ vars[format('NEXUS_TAILNET_AUDIENCE_{0}', github.event_name == 'workflow_dispatch' && 'DISPATCH' || 'PUSH')] }}
+          tags: tag:ci-registry
+          peer: ${{ vars.NEXUS_TAILNET_PEER }}
+          registries: ${{ env.IMAGE_REGISTRY }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
@@ -92,7 +105,34 @@ jobs:
           docker buildx imagetools create --tag "$IMAGE_TAG" "${platform_images[@]}"
           docker buildx imagetools inspect "$IMAGE_TAG"
           index_digest="$(docker buildx imagetools inspect "$IMAGE_TAG" --format '{{json .Manifest}}' | jq --exit-status --raw-output .digest)"
-          printf 'reference=%s@%s\n' "$IMAGE_REPOSITORY" "$index_digest" >>"$GITHUB_OUTPUT"
+          if [[ ! "$index_digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            printf 'Unexpected image index digest: %s\n' "$index_digest" >&2
+            exit 1
+          fi
+          printf 'digest=%s\n' "$index_digest" >>"$GITHUB_OUTPUT"
+
+      - name: Leave the tailnet
+        if: always()
+        uses: ./.github/actions/nexus-tailnet/leave
+
+  deploy:
+    needs: publish-index
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: ${{ github.ref_name == 'main' && 'production' || 'development' }}
+      url: ${{ github.ref_name == 'main' && 'https://javachat.ai' || 'https://dev.javachat.ai' }}
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: dokploy-${{ github.ref_name }}
+      cancel-in-progress: false
+
+    steps:
+      - *checkout
+      - *mask-infisical-cloudflare-credentials
+      - *registry-hosts
 
       - name: Connect to the private deployment network
         uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
@@ -110,7 +150,7 @@ jobs:
           DOKPLOY_TAILNET_HOST: ${{ secrets.DOKPLOY_TAILNET_HOST }}
           DOKPLOY_APPLICATION_ID: ${{ vars.DOKPLOY_APPLICATION_ID }}
           DOKPLOY_REGISTRY_ID: ${{ vars.DOKPLOY_REGISTRY_ID }}
-          IMAGE_REFERENCE: ${{ steps.index.outputs.reference }}
+          IMAGE_REFERENCE: ${{ env.IMAGE_REGISTRY }}/${{ inputs.image-name }}@${{ needs.publish-index.outputs.digest }}
           SOURCE_COMMIT: ${{ github.sha }}
           PUBLIC_URL: ${{ github.ref_name == 'main' && 'https://javachat.ai' || 'https://dev.javachat.ai' }}
         run: scripts/deploy_dokploy_image.sh "${DOKPLOY_TAILNET_HOST:?Set the private Dokploy host for this environment}"

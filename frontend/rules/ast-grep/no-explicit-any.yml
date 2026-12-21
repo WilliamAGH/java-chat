@@ -1,6 +1,6 @@
 # [TY1a] No Explicit any
 # Explicit `any` type is forbidden.
-# See AGENTS.md [TY1a], [ZA1e]
+# See AGENTS.md [TY1a] and global [SS0c]
 
 id: no-explicit-any
 language: tsx

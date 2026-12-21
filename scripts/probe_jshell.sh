@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Ephemeral JShell probe against already-compiled classes (AGENTS.md [VR1j], [VR1k]).
+# Ephemeral JShell probe against already-compiled classes (global [TV0c], AGENTS.md [VR1k]).
 #
 # Why this exists: a committed JUnit test costs a test compile plus a Spring context
 # start to answer a question the agent discards moments later. This lane runs the JDK's
