@@ -53,4 +53,44 @@ class LlmGatewayClientHostTest {
                 Optional.empty(),
                 LlmGatewayClientHost.resolve(() -> Optional.of(CONTAINER_ID_HOST_NAME), nodeNameMarker, true));
     }
+
+    @Test
+    void containerRunFallsBackToEnvVarWhenMarkerIsAbsent() {
+        Path absentMarker = markerDirectory.resolve("node-name");
+
+        assertEquals(
+                Optional.of("portable-worker-1"),
+                LlmGatewayClientHost.resolve(
+                        () -> Optional.of(CONTAINER_ID_HOST_NAME),
+                        absentMarker,
+                        true,
+                        key -> LlmGatewayClientHost.NODE_NAME_ENV_VAR.equals(key) ? "Portable-Worker-1\n" : null));
+        assertEquals(
+                Optional.empty(),
+                LlmGatewayClientHost.resolve(
+                        () -> Optional.of(CONTAINER_ID_HOST_NAME),
+                        absentMarker,
+                        true,
+                        key -> LlmGatewayClientHost.NODE_NAME_ENV_VAR.equals(key) ? "invalid_host!" : null));
+        assertEquals(
+                Optional.empty(),
+                LlmGatewayClientHost.resolve(
+                        () -> Optional.of(CONTAINER_ID_HOST_NAME),
+                        absentMarker,
+                        true,
+                        key -> LlmGatewayClientHost.NODE_NAME_ENV_VAR.equals(key) ? "   " : null));
+    }
+
+    @Test
+    void markerFileTakesPrecedenceOverEnvVar() throws IOException {
+        Path nodeNameMarker = Files.writeString(markerDirectory.resolve("node-name"), "swarm-worker-2\n");
+
+        assertEquals(
+                Optional.of("swarm-worker-2"),
+                LlmGatewayClientHost.resolve(
+                        () -> Optional.of(CONTAINER_ID_HOST_NAME),
+                        nodeNameMarker,
+                        true,
+                        key -> LlmGatewayClientHost.NODE_NAME_ENV_VAR.equals(key) ? "portable-worker-1" : null));
+    }
 }
