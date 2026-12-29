@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.document.Document;
@@ -104,13 +105,28 @@ public class HybridSearchService {
                     .toList();
         }
 
-        float[] denseVector = queryEncoding
-                .embeddingClient()
-                .embed(
-                        LlmGatewayTier.Purpose.SEARCH_QUERY_EMBEDDING,
-                        query,
-                        LlmGatewayTier.LIVE,
-                        remainingStageBudget(stageDeadlineNanos));
+        long embeddingStartNanos = System.nanoTime();
+        float[] denseVector;
+        try {
+            denseVector = queryEncoding
+                    .embeddingClient()
+                    .embed(
+                            LlmGatewayTier.Purpose.SEARCH_QUERY_EMBEDDING,
+                            query,
+                            LlmGatewayTier.LIVE,
+                            remainingStageBudget(stageDeadlineNanos));
+        } catch (EmbeddingServiceUnavailableException embeddingUnavailableException) {
+            queryEncoding
+                    .embeddingModelKeepAlive()
+                    .recordEmbeddingFailure(
+                            TimeUnit.NANOSECONDS.toMillis(Math.max(0L, System.nanoTime() - embeddingStartNanos)),
+                            embeddingUnavailableException);
+            throw embeddingUnavailableException;
+        }
+        queryEncoding
+                .embeddingModelKeepAlive()
+                .recordEmbeddingSuccess(
+                        TimeUnit.NANOSECONDS.toMillis(Math.max(0L, System.nanoTime() - embeddingStartNanos)));
         LexicalSparseVectorEncoder.SparseVector sparseVector =
                 queryEncoding.sparseVectorEncoder().encode(query);
         Duration queryTimeout = qdrantQueryExecutor.queryTimeout();

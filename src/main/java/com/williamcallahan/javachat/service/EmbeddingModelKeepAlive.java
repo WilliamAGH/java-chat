@@ -1,6 +1,7 @@
 package com.williamcallahan.javachat.service;
 
 import java.util.Objects;
+import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -10,15 +11,13 @@ import org.springframework.boot.health.contributor.HealthIndicator;
 import org.springframework.stereotype.Component;
 
 /**
- * Probes the configured embedding provider on a fixed cadence and reports its lifecycle state.
+ * Tracks embedding provider readiness from a startup check, real traffic, and backoff-gated retries.
  *
- * <p>OpenAI-compatible embedding providers can scale to zero when idle, while self-hosted servers
- * can unload models after an idle TTL. The first request after either pays the full model spin-up on
- * the user's critical path — observed in production at 53.5s on a live chat turn and
- * reproduced at 23.7s cold versus 1.0s warm against the same provider. A probe cadence
- * below common scale-down windows can reduce how often user requests pay that startup cost.
- * Probe latency alone cannot prove a remote model reload, so slow successful probes are
- * classified separately from failures and exposed through application health.</p>
+ * <p>The self-hosted embedding model stays resident between requests, so continuous fixed-rate
+ * warm-up pings only add background inference load. This indicator probes once at startup if no
+ * real embedding call has reported yet, updates readiness passively from live search and batch
+ * ingestion traffic, and retries unavailable providers with bounded exponential backoff (5 minutes
+ * to 60 minutes) until either a recovery probe or real traffic succeeds.</p>
  */
 @Component
 public class EmbeddingModelKeepAlive implements HealthIndicator {
@@ -38,15 +37,21 @@ public class EmbeddingModelKeepAlive implements HealthIndicator {
      */
     private static final int REPEATED_PROBE_ALERT_COUNT = 2;
 
+    static final long MIN_RECOVERY_BACKOFF_MILLIS = 300_000L;
+    static final long MAX_RECOVERY_BACKOFF_MILLIS = 3_600_000L;
+    private static final long RECOVERY_BACKOFF_MULTIPLIER = 2L;
+    private static final int MAX_RECOVERY_BACKOFF_DOUBLINGS = 4;
     private static final long NANOS_PER_MILLISECOND = 1_000_000L;
 
     private final EmbeddingClient embeddingClient;
     private final String modelName;
     private final LongSupplier nanoTime;
+    private final Object probeLock = new Object();
+    private final Object stateLock = new Object();
     private volatile EmbeddingProbeSnapshot latestProbe = EmbeddingProbeSnapshot.initializing();
 
     /**
-     * Creates the keep-alive prober for the active embedding provider.
+     * Creates the health indicator and probe runner for the active embedding provider.
      */
     @Autowired
     public EmbeddingModelKeepAlive(EmbeddingClient embeddingClient) {
@@ -60,54 +65,150 @@ public class EmbeddingModelKeepAlive implements HealthIndicator {
     }
 
     /**
-     * Probes the embedding provider so the model stays loaded between user requests.
+     * Runs a single embedding probe to refresh readiness.
      *
      * <p>A failed probe is a monitoring signal, not a request failure: it is logged at WARN
-     * and the next tick retries. Unexpected runtime failures propagate to the scheduler's
-     * error handler rather than being swallowed here.</p>
+     * and enters exponential-backoff recovery. Unexpected runtime failures propagate to the
+     * caller rather than being swallowed here.</p>
      *
      * <p>A probe deferred before any provider contact (foreground work active, or a locally
      * recorded provider cooldown) is not a failure: the last completed health observation is
      * kept unchanged, because the deferral carries no signal about provider health.</p>
      */
     public void keepEmbeddingModelWarm() {
-        probeEmbeddingModel();
-    }
-
-    /** Retries only unavailable providers so health can recover promptly after a transient outage. */
-    void retryUnavailableEmbeddingModel() {
-        if (latestProbe.lifecycle() == EmbeddingProbeLifecycle.UNAVAILABLE) {
-            probeEmbeddingModel();
+        synchronized (probeLock) {
+            probeEmbeddingModelLocked();
         }
     }
 
-    private synchronized void probeEmbeddingModel() {
+    /**
+     * Runs the initial startup probe or a recovery probe whose exponential backoff has elapsed.
+     *
+     * <p>When the provider is READY or SLOW, returns immediately without touching the clock or
+     * contacting the provider.</p>
+     */
+    void probeIfDue() {
+        EmbeddingProbeLifecycle currentLifecycle = latestProbe.lifecycle();
+        if (currentLifecycle != EmbeddingProbeLifecycle.INITIALIZING
+                && currentLifecycle != EmbeddingProbeLifecycle.UNAVAILABLE) {
+            return;
+        }
+        synchronized (probeLock) {
+            EmbeddingProbeSnapshot snapshot = latestProbe;
+            if (snapshot.lifecycle() == EmbeddingProbeLifecycle.INITIALIZING
+                    || (snapshot.lifecycle() == EmbeddingProbeLifecycle.UNAVAILABLE
+                            && isRecoveryDue(snapshot, nanoTime.getAsLong()))) {
+                probeEmbeddingModelLocked();
+            }
+        }
+    }
+
+    /** Retries unavailable providers only after their current recovery backoff window elapses. */
+    void retryUnavailableEmbeddingModel() {
+        if (latestProbe.lifecycle() != EmbeddingProbeLifecycle.UNAVAILABLE) {
+            return;
+        }
+        synchronized (probeLock) {
+            EmbeddingProbeSnapshot snapshot = latestProbe;
+            if (snapshot.lifecycle() == EmbeddingProbeLifecycle.UNAVAILABLE
+                    && isRecoveryDue(snapshot, nanoTime.getAsLong())) {
+                probeEmbeddingModelLocked();
+            }
+        }
+    }
+
+    /**
+     * Records a completed single-query embedding call so live traffic maintains health state.
+     *
+     * @param durationMillis elapsed duration of the embedding call in milliseconds
+     */
+    public void recordEmbeddingSuccess(long durationMillis) {
+        recordSuccess(Math.max(0L, durationMillis), true);
+    }
+
+    /**
+     * Marks an initializing or unavailable provider ready after a multi-batch embedding succeeds.
+     *
+     * <p>Multi-batch ingestion durations are not comparable to single-query latency, so READY and
+     * SLOW observations keep their existing duration and slow-probe counters unchanged.</p>
+     */
+    public void recordEmbeddingAvailable() {
+        EmbeddingProbeSnapshot previousProbe;
+        EmbeddingProbeSnapshot updatedProbe;
+        synchronized (stateLock) {
+            previousProbe = latestProbe;
+            if (previousProbe.lifecycle() != EmbeddingProbeLifecycle.INITIALIZING
+                    && previousProbe.lifecycle() != EmbeddingProbeLifecycle.UNAVAILABLE) {
+                return;
+            }
+            updatedProbe = new EmbeddingProbeSnapshot(EmbeddingProbeLifecycle.READY, 0L, 0, 0, 0, false, 0L);
+            latestProbe = updatedProbe;
+        }
+        logSuccess(previousProbe, updatedProbe);
+    }
+
+    /**
+     * Records a failed real embedding call without blocking on active background probes.
+     *
+     * <p>Local pre-contact cooldown rejections carry no provider health signal and are ignored.
+     * Additional passive failures while already unavailable increment {@code consecutiveFailures}
+     * without extending the scheduled recovery backoff window.</p>
+     *
+     * @param durationMillis elapsed duration before the embedding call failed in milliseconds
+     * @param embeddingUnavailableException failure thrown by the embedding provider call
+     */
+    public void recordEmbeddingFailure(
+            long durationMillis, EmbeddingServiceUnavailableException embeddingUnavailableException) {
+        Objects.requireNonNull(embeddingUnavailableException, "embeddingUnavailableException");
+        if (isPreContactCooldownRejection(embeddingUnavailableException)) {
+            return;
+        }
+        recordFailure(Math.max(0L, durationMillis), nanoTime.getAsLong(), embeddingUnavailableException, false);
+    }
+
+    static long recoveryBackoffMillis(int recoveryAttempt) {
+        if (recoveryAttempt <= 1) {
+            return MIN_RECOVERY_BACKOFF_MILLIS;
+        }
+        long backoffMillis = MIN_RECOVERY_BACKOFF_MILLIS;
+        int doublingsRemaining = Math.min(recoveryAttempt - 1, MAX_RECOVERY_BACKOFF_DOUBLINGS);
+        for (int step = 0; step < doublingsRemaining; step++) {
+            backoffMillis = Math.min(MAX_RECOVERY_BACKOFF_MILLIS, backoffMillis * RECOVERY_BACKOFF_MULTIPLIER);
+        }
+        return backoffMillis;
+    }
+
+    private void probeEmbeddingModelLocked() {
         long probeStartNanos = nanoTime.getAsLong();
         try {
             embeddingClient.warmUp();
         } catch (OpenAiCompatibleEmbeddingClient.EmbeddingProbeDeferredException deferredProbe) {
-            recordDeferred(elapsedMillis(probeStartNanos), deferredProbe);
+            recordDeferred(elapsedMillis(probeStartNanos, nanoTime.getAsLong()), deferredProbe);
             return;
         } catch (EmbeddingServiceUnavailableException embeddingUnavailableException) {
-            recordFailure(elapsedMillis(probeStartNanos), embeddingUnavailableException);
+            long probeFinishNanos = nanoTime.getAsLong();
+            recordFailure(
+                    elapsedMillis(probeStartNanos, probeFinishNanos),
+                    probeFinishNanos,
+                    embeddingUnavailableException,
+                    true);
             return;
         }
-        recordSuccess(elapsedMillis(probeStartNanos));
+        recordSuccess(elapsedMillis(probeStartNanos, nanoTime.getAsLong()), true);
     }
 
     private void recordDeferred(
             long probeDurationMillis, OpenAiCompatibleEmbeddingClient.EmbeddingProbeDeferredException deferredProbe) {
-        String logSafeModelName = modelName.replace("\r", "\\r").replace("\n", "\\n");
-        String logSafeDeferralReason =
-                deferredProbe.getMessage().replace("\r", "\\r").replace("\n", "\\n");
+        String logSafeModelName = sanitizeForLog(modelName);
+        String logSafeDeferralReason = sanitizeForLog(deferredProbe.getMessage());
         log.atDebug().log(() -> "event=embedding_model_probe_deferred outcome=deferred model=" + logSafeModelName
                 + " durationMs=" + probeDurationMillis + " reason=" + logSafeDeferralReason);
     }
 
     /**
-     * Projects the latest completed embedding probe into the application health endpoint.
+     * Projects the latest completed embedding observation into the application health endpoint.
      *
-     * @return DOWN until a probe succeeds and after recognized provider unavailability; UP otherwise
+     * @return DOWN until an observation succeeds and after recognized provider unavailability; UP otherwise
      */
     @Override
     public Health health() {
@@ -121,21 +222,52 @@ public class EmbeddingModelKeepAlive implements HealthIndicator {
                 .build();
     }
 
-    private long elapsedMillis(long probeStartNanos) {
-        return (nanoTime.getAsLong() - probeStartNanos) / NANOS_PER_MILLISECOND;
+    private static long elapsedMillis(long probeStartNanos, long probeFinishNanos) {
+        return Math.max(0L, (probeFinishNanos - probeStartNanos) / NANOS_PER_MILLISECOND);
     }
 
-    private void recordSuccess(long probeDurationMillis) {
-        String logSafeModelName = modelName.replace("\r", "\\r").replace("\n", "\\n");
-        EmbeddingProbeSnapshot previousProbe = latestProbe;
+    private static boolean isRecoveryDue(EmbeddingProbeSnapshot snapshot, long currentNanos) {
+        return !snapshot.hasRecoveryDeadline() || (currentNanos - snapshot.nextRecoveryProbeNanos()) >= 0L;
+    }
+
+    private static boolean isPreContactCooldownRejection(
+            EmbeddingServiceUnavailableException embeddingUnavailableException) {
+        return embeddingUnavailableException instanceof EmbeddingServiceTemporarilyUnavailableException temporaryFailure
+                && !temporaryFailure.providerContacted();
+    }
+
+    private static String sanitizeForLog(String message) {
+        return Objects.requireNonNullElse(message, "").replace("\r", "\\r").replace("\n", "\\n");
+    }
+
+    private void recordSuccess(long probeDurationMillis, boolean observeSlowLatency) {
+        EmbeddingProbeSnapshot previousProbe;
+        EmbeddingProbeSnapshot updatedProbe;
+        synchronized (stateLock) {
+            previousProbe = latestProbe;
+            if (observeSlowLatency && probeDurationMillis > SLOW_PROBE_THRESHOLD_MILLIS) {
+                int consecutiveSlowProbeCount = previousProbe.lifecycle() == EmbeddingProbeLifecycle.SLOW
+                        ? previousProbe.consecutiveSlowProbes() + 1
+                        : 1;
+                updatedProbe = new EmbeddingProbeSnapshot(
+                        EmbeddingProbeLifecycle.SLOW, probeDurationMillis, consecutiveSlowProbeCount, 0, 0, false, 0L);
+            } else {
+                updatedProbe = new EmbeddingProbeSnapshot(
+                        EmbeddingProbeLifecycle.READY, probeDurationMillis, 0, 0, 0, false, 0L);
+            }
+            latestProbe = updatedProbe;
+        }
+        logSuccess(previousProbe, updatedProbe);
+    }
+
+    private void logSuccess(EmbeddingProbeSnapshot previousProbe, EmbeddingProbeSnapshot updatedProbe) {
+        String logSafeModelName = sanitizeForLog(modelName);
+        long probeDurationMillis = updatedProbe.durationMillis();
         int previousSlowProbeCount = previousProbe.consecutiveSlowProbes();
         int previousFailureCount = previousProbe.consecutiveFailures();
 
-        if (probeDurationMillis > SLOW_PROBE_THRESHOLD_MILLIS) {
-            int consecutiveSlowProbeCount =
-                    previousProbe.lifecycle() == EmbeddingProbeLifecycle.SLOW ? previousSlowProbeCount + 1 : 1;
-            latestProbe = new EmbeddingProbeSnapshot(
-                    EmbeddingProbeLifecycle.SLOW, probeDurationMillis, consecutiveSlowProbeCount, 0);
+        if (updatedProbe.lifecycle() == EmbeddingProbeLifecycle.SLOW) {
+            int consecutiveSlowProbeCount = updatedProbe.consecutiveSlowProbes();
             if (previousFailureCount > 0) {
                 log.atInfo().log(() -> "event=embedding_model_probe_recovered outcome=success model="
                         + logSafeModelName + " durationMs=" + probeDurationMillis + " lifecycle="
@@ -157,7 +289,6 @@ public class EmbeddingModelKeepAlive implements HealthIndicator {
             return;
         }
 
-        latestProbe = new EmbeddingProbeSnapshot(EmbeddingProbeLifecycle.READY, probeDurationMillis, 0, 0);
         if (previousSlowProbeCount > 0 || previousFailureCount > 0) {
             log.atInfo().log(() -> "event=embedding_model_probe_recovered outcome=success model="
                     + logSafeModelName + " durationMs=" + probeDurationMillis + " previousSlowProbes="
@@ -172,14 +303,38 @@ public class EmbeddingModelKeepAlive implements HealthIndicator {
     }
 
     private void recordFailure(
-            long probeDurationMillis, EmbeddingServiceUnavailableException embeddingUnavailableException) {
-        String logSafeModelName = modelName.replace("\r", "\\r").replace("\n", "\\n");
-        EmbeddingProbeSnapshot previousProbe = latestProbe;
-        int consecutiveFailureCount = previousProbe.lifecycle() == EmbeddingProbeLifecycle.UNAVAILABLE
-                ? previousProbe.consecutiveFailures() + 1
-                : 1;
-        latestProbe = new EmbeddingProbeSnapshot(
-                EmbeddingProbeLifecycle.UNAVAILABLE, probeDurationMillis, 0, consecutiveFailureCount);
+            long probeDurationMillis,
+            long observedAtNanos,
+            EmbeddingServiceUnavailableException embeddingUnavailableException,
+            boolean advanceRecoveryBackoff) {
+        String logSafeModelName = sanitizeForLog(modelName);
+        int consecutiveFailureCount;
+        synchronized (stateLock) {
+            EmbeddingProbeSnapshot previousProbe = latestProbe;
+            boolean wasUnavailable = previousProbe.lifecycle() == EmbeddingProbeLifecycle.UNAVAILABLE;
+            consecutiveFailureCount = wasUnavailable ? previousProbe.consecutiveFailures() + 1 : 1;
+            int recoveryAttempt;
+            long nextRecoveryProbeNanos;
+            if (!wasUnavailable) {
+                recoveryAttempt = 1;
+                nextRecoveryProbeNanos = observedAtNanos + TimeUnit.MILLISECONDS.toNanos(MIN_RECOVERY_BACKOFF_MILLIS);
+            } else if (advanceRecoveryBackoff || !previousProbe.hasRecoveryDeadline()) {
+                recoveryAttempt = previousProbe.recoveryAttempt() + 1;
+                nextRecoveryProbeNanos =
+                        observedAtNanos + TimeUnit.MILLISECONDS.toNanos(recoveryBackoffMillis(recoveryAttempt));
+            } else {
+                recoveryAttempt = previousProbe.recoveryAttempt();
+                nextRecoveryProbeNanos = previousProbe.nextRecoveryProbeNanos();
+            }
+            latestProbe = new EmbeddingProbeSnapshot(
+                    EmbeddingProbeLifecycle.UNAVAILABLE,
+                    probeDurationMillis,
+                    0,
+                    consecutiveFailureCount,
+                    recoveryAttempt,
+                    true,
+                    nextRecoveryProbeNanos);
+        }
         if (consecutiveFailureCount == 1) {
             log.atWarn()
                     .setCause(embeddingUnavailableException)
@@ -197,7 +352,7 @@ public class EmbeddingModelKeepAlive implements HealthIndicator {
         }
     }
 
-    /** Describes the latest provider probe outcome without inferring remote engine state. */
+    /** Describes the latest provider observation outcome without inferring remote engine state. */
     private enum EmbeddingProbeLifecycle {
         INITIALIZING,
         READY,
@@ -209,9 +364,12 @@ public class EmbeddingModelKeepAlive implements HealthIndicator {
             EmbeddingProbeLifecycle lifecycle,
             long durationMillis,
             int consecutiveSlowProbes,
-            int consecutiveFailures) {
+            int consecutiveFailures,
+            int recoveryAttempt,
+            boolean hasRecoveryDeadline,
+            long nextRecoveryProbeNanos) {
         private static EmbeddingProbeSnapshot initializing() {
-            return new EmbeddingProbeSnapshot(EmbeddingProbeLifecycle.INITIALIZING, 0, 0, 0);
+            return new EmbeddingProbeSnapshot(EmbeddingProbeLifecycle.INITIALIZING, 0L, 0, 0, 0, false, 0L);
         }
 
         private boolean ready() {

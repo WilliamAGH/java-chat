@@ -67,18 +67,20 @@ class HybridSearchServiceTest {
             "[QDRANT] Search failed for collection=java-chat-qwen3-embedding-4b-2560-books (exceptionType=RuntimeException)";
     private static final String CITATION_COLLECTION_FAILURE_WARNING =
             "[QDRANT] Search failed for collection=java-chat-qwen3-embedding-4b-2560-docs (exceptionType=RuntimeException)";
-    private static final DocsSourceRegistry.JavaApiDocumentationSource REPRESENTED_JAVA_API_SOURCE =
-            DocsSourceRegistry.javaApiDocumentationSources().getFirst();
+    private static final String REPRESENTED_JAVA_RELEASE =
+            DocsSourceRegistry.javaApiDocumentationSources().getFirst().javaRelease();
+    private static final String REPRESENTED_JAVA_MIRROR_PATH =
+            DocsSourceRegistry.javaApiDocumentationSources().getFirst().relativeMirrorPath();
     private static final List<String> OFFICIAL_DOCUMENTATION_SOURCE_IDENTITIES =
             DocsSourceRegistry.officialDocumentationSourceIdentities();
-    private static final String HYBRID_QUERY = "Java " + REPRESENTED_JAVA_API_SOURCE.javaRelease() + " streams";
+    private static final String HYBRID_QUERY = "Java " + REPRESENTED_JAVA_RELEASE + " streams";
     private static final String SECOND_HYBRID_QUERY = "Java records and sealed classes";
     private static final String CITATION_QUERY = "Java records";
     private static final String EXACT_JAVA_API_QUERY = "What does List.of(E, E) return?";
     private static final String RUNTIME_VALUE_JAVA_API_QUERY =
             "What does Java 25 List.of(firstValue, secondValue) return?";
     private static final String VERSIONED_SELECTOR_CITATION_QUERY =
-            "Java " + REPRESENTED_JAVA_API_SOURCE.javaRelease() + " List.of(E, E)";
+            "Java " + REPRESENTED_JAVA_RELEASE + " List.of(E, E)";
     private static final Duration DISPATCH_BUDGET_TEST_TIMEOUT = Duration.ofMillis(500);
     private static final Duration EXHAUSTED_DISPATCH_QUERY_TIMEOUT = Duration.ofMillis(5);
     private static final Duration EXHAUSTED_DISPATCH_BLOCKING_DURATION = Duration.ofMillis(25);
@@ -92,6 +94,7 @@ class HybridSearchServiceTest {
 
     private QdrantClient qdrantClient;
     private EmbeddingClient embeddingClient;
+    private EmbeddingModelKeepAlive embeddingModelKeepAlive;
     private LexicalSparseVectorEncoder sparseEncoder;
     private AppProperties appProperties;
 
@@ -99,6 +102,7 @@ class HybridSearchServiceTest {
     void setUp() {
         qdrantClient = mock(QdrantClient.class);
         embeddingClient = mock(EmbeddingClient.class);
+        embeddingModelKeepAlive = mock(EmbeddingModelKeepAlive.class);
         sparseEncoder = mock(LexicalSparseVectorEncoder.class);
         appProperties = new AppProperties();
     }
@@ -129,8 +133,7 @@ class HybridSearchServiceTest {
                 .queryAsync(notNull(), notNull());
 
         HybridSearchService hybridSearchService = buildSearchService();
-        RetrievalConstraint retrievalConstraint =
-                RetrievalConstraint.forDocVersions(List.of(REPRESENTED_JAVA_API_SOURCE.javaRelease()));
+        RetrievalConstraint retrievalConstraint = RetrievalConstraint.forDocVersions(List.of(REPRESENTED_JAVA_RELEASE));
 
         hybridSearchService.search(HYBRID_QUERY, 5, retrievalConstraint, stageDeadlineNanos());
 
@@ -424,7 +427,7 @@ class HybridSearchServiceTest {
             assertTrue(officialFilter.contains(QdrantPayloadFieldSchema.SOURCE_KIND_FIELD));
             assertTrue(officialFilter.contains("official"));
             assertTrue(officialFilter.contains(QdrantPayloadFieldSchema.DOC_SET_FIELD));
-            assertTrue(officialFilter.contains(REPRESENTED_JAVA_API_SOURCE.relativeMirrorPath()));
+            assertTrue(officialFilter.contains(REPRESENTED_JAVA_MIRROR_PATH));
         }
         assertEquals(1, citationSearchOutcome.size());
         assertEquals(
@@ -453,7 +456,7 @@ class HybridSearchServiceTest {
         List<Document> exactCitationOutcome = hybridSearchService.searchDocumentationCitations(
                 VERSIONED_SELECTOR_CITATION_QUERY,
                 3,
-                RetrievalConstraint.forDocVersions(List.of(REPRESENTED_JAVA_API_SOURCE.javaRelease())),
+                RetrievalConstraint.forDocVersions(List.of(REPRESENTED_JAVA_RELEASE)),
                 stageDeadlineNanos());
 
         assertEquals(1, capturedScrolls.size());
@@ -466,7 +469,7 @@ class HybridSearchServiceTest {
         assertTrue(exactCitationScroll.hasFilter());
         String versionFilter = exactCitationScroll.getFilter().toString();
         assertTrue(versionFilter.contains(QdrantPayloadFieldSchema.DOC_VERSION_FIELD));
-        assertTrue(versionFilter.contains(REPRESENTED_JAVA_API_SOURCE.javaRelease()));
+        assertTrue(versionFilter.contains(REPRESENTED_JAVA_RELEASE));
         assertTrue(versionFilter.contains(QdrantPayloadFieldSchema.JAVA_API_TYPE_PAGE_FIELD));
         assertTrue(versionFilter.contains("List.html"));
         assertTrue(versionFilter.contains(QdrantPayloadFieldSchema.ANCHOR_FIELD));
@@ -866,7 +869,11 @@ class HybridSearchServiceTest {
     private HybridSearchService buildSearchService() {
         return new HybridSearchService(
                 new QdrantQueryExecutor(qdrantClient, new QdrantSearchRequestFactory(), appProperties),
-                new QueryEncodingServices(embeddingClient, sparseEncoder, new QdrantRetrievalConstraintBuilder()),
+                new QueryEncodingServices(
+                        embeddingClient,
+                        embeddingModelKeepAlive,
+                        sparseEncoder,
+                        new QdrantRetrievalConstraintBuilder()),
                 new QdrantCollectionScopeResolver(appProperties, Optional.empty()));
     }
 
@@ -874,7 +881,11 @@ class HybridSearchServiceTest {
             QdrantGitHubCollectionDiscovery gitHubCollectionDiscovery) {
         return new HybridSearchService(
                 new QdrantQueryExecutor(qdrantClient, new QdrantSearchRequestFactory(), appProperties),
-                new QueryEncodingServices(embeddingClient, sparseEncoder, new QdrantRetrievalConstraintBuilder()),
+                new QueryEncodingServices(
+                        embeddingClient,
+                        embeddingModelKeepAlive,
+                        sparseEncoder,
+                        new QdrantRetrievalConstraintBuilder()),
                 new QdrantCollectionScopeResolver(appProperties, Optional.of(gitHubCollectionDiscovery)));
     }
 
