@@ -27,6 +27,7 @@ import com.openai.models.embeddings.EmbeddingCreateParams;
 import com.openai.services.async.EmbeddingServiceAsync;
 import com.williamcallahan.javachat.support.logging.ExpectedLogEvents;
 import java.io.InterruptedIOException;
+import java.net.SocketTimeoutException;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -39,6 +40,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicLongArray;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -1083,6 +1085,143 @@ class OpenAiCompatibleEmbeddingClientTest {
                                     LlmGatewayTier.LIVE)
                             .size());
             verify(liveEmbeddingService, times(2)).create(any(), any(RequestOptions.class));
+        }
+    }
+
+    @Test
+    void warmUpUsesShortProbeTimeoutInsteadOfBatchTimeoutAndCountsTimeoutTowardHealth() {
+        OpenAIClient liveClient = mock(OpenAIClient.class);
+        OpenAIClient batchClient = mock(OpenAIClient.class);
+        EmbeddingServiceAsync batchEmbeddingService = mockAsyncEmbeddingService(batchClient);
+        ArgumentCaptor<RequestOptions> probeRequestOptionsCaptor = ArgumentCaptor.forClass(RequestOptions.class);
+        when(batchEmbeddingService.create(any(), any(RequestOptions.class)))
+                .thenReturn(CompletableFuture.failedFuture(
+                        new OpenAIIoException("Request failed", new InterruptedIOException("timeout"))));
+
+        try (OpenAiCompatibleEmbeddingClient embeddingClient =
+                new OpenAiCompatibleEmbeddingClient(liveClient, batchClient, gatewaySettings())) {
+            EmbeddingServiceTemporarilyUnavailableException probeTimeout =
+                    assertThrows(EmbeddingServiceTemporarilyUnavailableException.class, embeddingClient::warmUp);
+
+            verify(batchEmbeddingService).create(any(), probeRequestOptionsCaptor.capture());
+            assertRemainingTransportBudget(
+                    EXPECTED_LIVE_EMBEDDING_TIMEOUT,
+                    probeRequestOptionsCaptor.getValue().getTimeout().request());
+            assertTrue(probeTimeout.affectsProviderHealth());
+        }
+    }
+
+    @Test
+    void warmUpDefersWhenBatchPermitIsBusy() throws InterruptedException, ExecutionException, TimeoutException {
+        OpenAIClient liveClient = mock(OpenAIClient.class);
+        OpenAIClient batchClient = mock(OpenAIClient.class);
+        EmbeddingServiceAsync batchEmbeddingService = mockAsyncEmbeddingService(batchClient);
+        CountDownLatch batchStarted = new CountDownLatch(1);
+        CompletableFuture<CreateEmbeddingResponse> stalledBatchResponse = new CompletableFuture<>();
+        when(batchEmbeddingService.create(any(), any(RequestOptions.class))).thenAnswer(invocation -> {
+            batchStarted.countDown();
+            return stalledBatchResponse;
+        });
+
+        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+                OpenAiCompatibleEmbeddingClient embeddingClient =
+                        new OpenAiCompatibleEmbeddingClient(liveClient, batchClient, gatewaySettings())) {
+            Future<List<float[]>> batchCall = executor.submit(() -> embeddingClient.embed(
+                    LlmGatewayTier.Purpose.CONTENT_INDEX_EMBEDDING, List.of("batch document"), LlmGatewayTier.BATCH));
+            try {
+                assertTrue(batchStarted.await(5, TimeUnit.SECONDS));
+                assertThrows(
+                        OpenAiCompatibleEmbeddingClient.EmbeddingProbeDeferredException.class, embeddingClient::warmUp);
+                verify(batchEmbeddingService, times(1)).create(any(), any(RequestOptions.class));
+            } finally {
+                stalledBatchResponse.complete(successfulResponse());
+            }
+            assertEquals(1, batchCall.get(5, TimeUnit.SECONDS).size());
+        }
+    }
+
+    @Test
+    void connectTimeoutWithRemainingCallerBudgetAffectsHealthWhileBudgetExpiryDoesNot() {
+        OpenAIClient liveClient = mock(OpenAIClient.class);
+        OpenAIClient batchClient = mock(OpenAIClient.class);
+        EmbeddingServiceAsync liveEmbeddingService = mockAsyncEmbeddingService(liveClient);
+        AtomicLong elapsedNanos = new AtomicLong();
+        Duration callerBudget = Duration.ofSeconds(14);
+        when(liveEmbeddingService.create(any(), any(RequestOptions.class)))
+                .thenAnswer(invocation -> {
+                    elapsedNanos.addAndGet(Duration.ofSeconds(10).toNanos());
+                    return CompletableFuture.failedFuture(
+                            new OpenAIIoException("Request failed", new SocketTimeoutException("connect timed out")));
+                })
+                .thenAnswer(invocation -> {
+                    elapsedNanos.addAndGet(callerBudget.toNanos());
+                    return CompletableFuture.failedFuture(
+                            new OpenAIIoException("Request failed", new InterruptedIOException("timeout")));
+                })
+                .thenAnswer(invocation -> {
+                    elapsedNanos.addAndGet(EXPECTED_LIVE_EMBEDDING_TIMEOUT.toNanos());
+                    return CompletableFuture.failedFuture(
+                            new OpenAIIoException("Request failed", new InterruptedIOException("timeout")));
+                });
+
+        try (OpenAiCompatibleEmbeddingClient embeddingClient =
+                new OpenAiCompatibleEmbeddingClient(liveClient, batchClient, gatewaySettings(), elapsedNanos::get)) {
+            EmbeddingServiceTemporarilyUnavailableException connectTimeoutFailure = assertThrows(
+                    EmbeddingServiceTemporarilyUnavailableException.class,
+                    () -> embeddingClient.embed(
+                            LlmGatewayTier.Purpose.SEARCH_QUERY_EMBEDDING,
+                            List.of("connect timeout query"),
+                            LlmGatewayTier.LIVE,
+                            callerBudget));
+            assertTrue(connectTimeoutFailure.affectsProviderHealth());
+            assertTrue(connectTimeoutFailure.providerContacted());
+
+            EmbeddingServiceTemporarilyUnavailableException budgetExpiryFailure = assertThrows(
+                    EmbeddingServiceTemporarilyUnavailableException.class,
+                    () -> embeddingClient.embed(
+                            LlmGatewayTier.Purpose.SEARCH_QUERY_EMBEDDING,
+                            List.of("budget expiry query"),
+                            LlmGatewayTier.LIVE,
+                            callerBudget));
+            assertFalse(budgetExpiryFailure.affectsProviderHealth());
+            assertTrue(budgetExpiryFailure.providerContacted());
+
+            EmbeddingServiceTemporarilyUnavailableException fullLiveFailure = assertThrows(
+                    EmbeddingServiceTemporarilyUnavailableException.class,
+                    () -> embeddingClient.embed(
+                            LlmGatewayTier.Purpose.SEARCH_QUERY_EMBEDDING, List.of("full query"), LlmGatewayTier.LIVE));
+            assertTrue(fullLiveFailure.affectsProviderHealth());
+        }
+    }
+
+    @Test
+    void batchRateLimitDoesNotAffectProviderHealthWhileLiveRateLimitDoes() {
+        OpenAIClient liveClient = mock(OpenAIClient.class);
+        OpenAIClient batchClient = mock(OpenAIClient.class);
+        EmbeddingServiceAsync liveEmbeddingService = mockAsyncEmbeddingService(liveClient);
+        EmbeddingServiceAsync batchEmbeddingService = mockAsyncEmbeddingService(batchClient);
+        when(batchEmbeddingService.create(any(), any(RequestOptions.class)))
+                .thenReturn(CompletableFuture.failedFuture(rateLimitFailure()));
+        when(liveEmbeddingService.create(any(), any(RequestOptions.class)))
+                .thenReturn(CompletableFuture.failedFuture(rateLimitFailure()));
+
+        try (OpenAiCompatibleEmbeddingClient embeddingClient =
+                new OpenAiCompatibleEmbeddingClient(liveClient, batchClient, gatewaySettings())) {
+            EmbeddingServiceTemporarilyUnavailableException batchRateLimit = assertThrows(
+                    EmbeddingServiceTemporarilyUnavailableException.class,
+                    () -> embeddingClient.embed(
+                            LlmGatewayTier.Purpose.CONTENT_INDEX_EMBEDDING,
+                            List.of("batch doc"),
+                            LlmGatewayTier.BATCH));
+            assertFalse(batchRateLimit.affectsProviderHealth());
+            assertTrue(batchRateLimit.providerContacted());
+            assertTrue(batchRateLimit.retryDelay().compareTo(Duration.ofSeconds(3500)) > 0);
+
+            EmbeddingServiceTemporarilyUnavailableException liveRateLimit = assertThrows(
+                    EmbeddingServiceTemporarilyUnavailableException.class,
+                    () -> embeddingClient.embed(
+                            LlmGatewayTier.Purpose.SEARCH_QUERY_EMBEDDING, List.of("live query"), LlmGatewayTier.LIVE));
+            assertTrue(liveRateLimit.affectsProviderHealth());
         }
     }
 

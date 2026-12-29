@@ -1,38 +1,27 @@
 package com.williamcallahan.javachat.web;
 
 import com.williamcallahan.javachat.model.Enrichment;
-import com.williamcallahan.javachat.service.EnrichmentService;
-import com.williamcallahan.javachat.service.RetrievalService;
+import com.williamcallahan.javachat.service.QueryEnrichmentService;
 import jakarta.annotation.security.PermitAll;
-import java.util.List;
-import java.util.stream.Collectors;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Exposes enrichment marker generation backed by retrieval and enrichment services.
+ * Exposes enrichment marker generation backed by cached retrieval and enrichment orchestration.
  */
 @RestController
 @PermitAll
 @PreAuthorize("permitAll()")
 public class EnrichmentController {
-    private final RetrievalService retrievalService;
-    private final EnrichmentService enrichmentService;
-    private final String jdkVersion;
+    private final QueryEnrichmentService queryEnrichmentService;
 
     /**
-     * Creates the enrichment controller using retrieval for context and a service to synthesize enrichment markers.
+     * Creates the enrichment controller delegating query enrichment to the application service.
      */
-    public EnrichmentController(
-            RetrievalService retrievalService,
-            EnrichmentService enrichmentService,
-            @Value("${app.docs.jdk-version}") String jdkVersion) {
-        this.retrievalService = retrievalService;
-        this.enrichmentService = enrichmentService;
-        this.jdkVersion = jdkVersion;
+    public EnrichmentController(QueryEnrichmentService queryEnrichmentService) {
+        this.queryEnrichmentService = queryEnrichmentService;
     }
 
     /**
@@ -40,9 +29,7 @@ public class EnrichmentController {
      */
     @GetMapping("/api/enrich")
     public Enrichment enrich(@RequestParam("q") String query) {
-        var docs = retrievalService.retrieve(query);
-        List<String> snippets = docs.stream().map(doc -> doc.getText()).limit(6).collect(Collectors.toList());
-        return enrichmentService.enrich(query, jdkVersion, snippets).sanitized();
+        return queryEnrichmentService.enrich(query);
     }
 
     // New alias for consistent naming with chat routes

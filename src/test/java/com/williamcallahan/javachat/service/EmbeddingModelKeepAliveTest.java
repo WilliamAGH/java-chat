@@ -212,7 +212,7 @@ class EmbeddingModelKeepAliveTest {
         assertEquals(0, embeddingClient.warmUpInvocationCount);
 
         keepAlive.recordEmbeddingFailure(120L, new EmbeddingServiceUnavailableException("provider offline"));
-        assertEquals(Status.DOWN, keepAlive.health().getStatus());
+        assertEquals(Status.UP, keepAlive.health().getStatus());
         assertEquals(1, keepAlive.health().getDetails().get("consecutiveFailures"));
 
         keepAlive.recordEmbeddingFailure(
@@ -221,8 +221,25 @@ class EmbeddingModelKeepAliveTest {
                         "local cooldown", Duration.ofSeconds(30)));
         assertEquals(1, keepAlive.health().getDetails().get("consecutiveFailures"));
 
+        keepAlive.recordEmbeddingFailure(
+                5L,
+                new OpenAiCompatibleEmbeddingClient.BatchRateLimitEmbeddingException(
+                        "batch 429", null, Duration.ofSeconds(30)));
+        assertEquals(1, keepAlive.health().getDetails().get("consecutiveFailures"));
+
+        keepAlive.recordEmbeddingFailure(
+                5L,
+                new OpenAiCompatibleEmbeddingClient.CallerBudgetTimeoutException(
+                        "caller budget timeout", new java.util.concurrent.TimeoutException("tight budget")));
+        assertEquals(Status.UP, keepAlive.health().getStatus());
+        assertEquals(1, keepAlive.health().getDetails().get("consecutiveFailures"));
+
         keepAlive.recordEmbeddingFailure(120L, new EmbeddingServiceUnavailableException("provider still offline"));
+        assertEquals(Status.DOWN, keepAlive.health().getStatus());
         assertEquals(2, keepAlive.health().getDetails().get("consecutiveFailures"));
+
+        keepAlive.recordEmbeddingFailure(120L, new EmbeddingServiceUnavailableException("provider still down"));
+        assertEquals(3, keepAlive.health().getDetails().get("consecutiveFailures"));
 
         // Repeated passive failures keep the initial 5-minute recovery window instead of pushing backoff to 10 minutes.
         clock.advanceMillis(TimeUnit.MINUTES.toMillis(5) - 1);
@@ -232,7 +249,7 @@ class EmbeddingModelKeepAliveTest {
         clock.advanceMillis(1);
         keepAlive.probeIfDue();
         assertEquals(1, embeddingClient.warmUpInvocationCount);
-        assertEquals(3, keepAlive.health().getDetails().get("consecutiveFailures"));
+        assertEquals(4, keepAlive.health().getDetails().get("consecutiveFailures"));
 
         keepAlive.recordEmbeddingSuccess(50L);
         assertEquals(Status.UP, keepAlive.health().getStatus());
@@ -262,11 +279,50 @@ class EmbeddingModelKeepAliveTest {
         assertEquals(6_001L, keepAlive.health().getDetails().get("lastProbeDurationMs"));
 
         keepAlive.recordEmbeddingFailure(100L, new EmbeddingServiceUnavailableException("provider offline"));
+        assertEquals(Status.UP, keepAlive.health().getStatus());
+
+        keepAlive.recordEmbeddingFailure(100L, new EmbeddingServiceUnavailableException("provider still offline"));
         assertEquals(Status.DOWN, keepAlive.health().getStatus());
 
         keepAlive.recordEmbeddingAvailable();
         assertEquals(Status.UP, keepAlive.health().getStatus());
         assertEquals(0, keepAlive.health().getDetails().get("consecutiveFailures"));
+    }
+
+    @Test
+    void recordEmbeddingAvailableClearsRetainedFailuresWhilePreservingReadyAndSlowState() {
+        SequencedEmbeddingClient embeddingClient = new SequencedEmbeddingClient();
+        MutableNanoTime clock = new MutableNanoTime();
+        EmbeddingModelKeepAlive keepAlive = new EmbeddingModelKeepAlive(embeddingClient, clock);
+
+        keepAlive.recordEmbeddingSuccess(45L);
+        keepAlive.recordEmbeddingFailure(120L, new EmbeddingServiceUnavailableException("transient live failure"));
+        assertEquals(Status.UP, keepAlive.health().getStatus());
+        assertEquals(1, keepAlive.health().getDetails().get("consecutiveFailures"));
+
+        keepAlive.recordEmbeddingAvailable();
+        assertEquals("READY", keepAlive.health().getDetails().get("lifecycle").toString());
+        assertEquals(120L, keepAlive.health().getDetails().get("lastProbeDurationMs"));
+        assertEquals(0, keepAlive.health().getDetails().get("consecutiveFailures"));
+
+        keepAlive.recordEmbeddingFailure(120L, new EmbeddingServiceUnavailableException("later isolated failure"));
+        assertEquals(Status.UP, keepAlive.health().getStatus());
+        assertEquals(1, keepAlive.health().getDetails().get("consecutiveFailures"));
+
+        keepAlive.recordEmbeddingSuccess(6_001L);
+        keepAlive.recordEmbeddingFailure(120L, new EmbeddingServiceUnavailableException("slow transient failure"));
+        assertEquals("SLOW", keepAlive.health().getDetails().get("lifecycle").toString());
+        assertEquals(1, keepAlive.health().getDetails().get("consecutiveFailures"));
+
+        keepAlive.recordEmbeddingAvailable();
+        assertEquals("SLOW", keepAlive.health().getDetails().get("lifecycle").toString());
+        assertEquals(120L, keepAlive.health().getDetails().get("lastProbeDurationMs"));
+        assertEquals(1, keepAlive.health().getDetails().get("consecutiveSlowProbes"));
+        assertEquals(0, keepAlive.health().getDetails().get("consecutiveFailures"));
+
+        keepAlive.recordEmbeddingFailure(120L, new EmbeddingServiceUnavailableException("later slow failure"));
+        assertEquals(Status.UP, keepAlive.health().getStatus());
+        assertEquals(1, keepAlive.health().getDetails().get("consecutiveFailures"));
     }
 
     @Test

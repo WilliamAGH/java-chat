@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head;
@@ -26,12 +27,14 @@ import com.williamcallahan.javachat.web.CsrfController;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.Cookie;
+import java.time.Duration;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -54,6 +57,9 @@ class SecurityConfigTest {
     private static final String CSRF_REFRESH_ENDPOINT = "/api/security/csrf";
     private static final String CSRF_PROTECTED_ENDPOINT = "/api/chat/stream";
     private static final String API_KEY_SUBJECT_ENDPOINT = "/api/me";
+    private static final String RETRIEVAL_DIAGNOSTICS_ENDPOINT = "/api/chat/diagnostics/retrieval";
+    private static final String GUIDED_ENRICH_ENDPOINT = "/api/guided/enrich";
+    private static final String GUIDED_ENRICH_CACHE_CONTROL = "max-age=3600, public";
     private static final String LOGOUT_ENDPOINT = "/logout";
     private static final String CSRF_COOKIE_NAME = "XSRF-TOKEN";
     private static final String CSRF_HEADER_NAME = "X-XSRF-TOKEN";
@@ -145,6 +151,25 @@ class SecurityConfigTest {
         mockMvc.perform(post(API_KEY_SUBJECT_ENDPOINT).header(HttpHeaders.AUTHORIZATION, API_KEY_BEARER))
                 .andExpect(status().isOk())
                 .andExpect(content().string(API_KEY_SUBJECT));
+    }
+
+    @Test
+    void gatesRetrievalDiagnosticsBehindAuthentication() throws Exception {
+        mockMvc.perform(get(RETRIEVAL_DIAGNOSTICS_ENDPOINT).param("q", "records"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get(RETRIEVAL_DIAGNOSTICS_ENDPOINT)
+                        .param("q", "records")
+                        .with(user(API_KEY_SUBJECT)))
+                .andExpect(status().isOk())
+                .andExpect(content().string(API_KEY_SUBJECT));
+    }
+
+    @Test
+    void preservesPublicCacheControlOnGuidedEnrichResponse() throws Exception {
+        mockMvc.perform(get(GUIDED_ENRICH_ENDPOINT).param("slug", "intro"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, GUIDED_ENRICH_CACHE_CONTROL));
     }
 
     @Test
@@ -367,6 +392,20 @@ class SecurityConfigTest {
         @PostMapping(value = API_KEY_SUBJECT_ENDPOINT, produces = MediaType.TEXT_PLAIN_VALUE)
         public ResponseEntity<String> apiKeySubject(Authentication authentication) {
             return ResponseEntity.ok(authentication.getName());
+        }
+
+        /** Mirrors the authenticated retrieval-diagnostics route so filter-chain enforcement is exercised. */
+        @GetMapping(value = RETRIEVAL_DIAGNOSTICS_ENDPOINT, produces = MediaType.TEXT_PLAIN_VALUE)
+        public ResponseEntity<String> retrievalDiagnostics(Authentication authentication) {
+            return ResponseEntity.ok(authentication.getName());
+        }
+
+        /** Mirrors deterministic guided enrichment caching through the real security filter chain. */
+        @GetMapping(value = GUIDED_ENRICH_ENDPOINT, produces = MediaType.TEXT_PLAIN_VALUE)
+        public ResponseEntity<String> guidedEnrich() {
+            return ResponseEntity.ok()
+                    .cacheControl(CacheControl.maxAge(Duration.ofHours(1)).cachePublic())
+                    .body("cached");
         }
     }
 }

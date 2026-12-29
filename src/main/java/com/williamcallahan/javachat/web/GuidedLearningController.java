@@ -27,6 +27,7 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -65,6 +66,9 @@ public class GuidedLearningController extends BaseController {
 
     /** Timeout for synchronous curated lesson content reads. */
     private static final Duration LESSON_CONTENT_TIMEOUT = Duration.ofSeconds(25);
+
+    /** Public cache lifetime for deterministic curated-lesson enrichment responses. */
+    private static final Duration GUIDED_ENRICHMENT_CACHE_MAX_AGE = Duration.ofHours(1);
 
     private final GuidedLearningService guidedService;
     private final ChatMemoryService chatMemory;
@@ -130,13 +134,21 @@ public class GuidedLearningController extends BaseController {
     /**
      * Retrieves enrichment content (hints, reminders, background) for a specific lesson.
      *
+     * <p>Deterministic lesson enrichment carries a bounded public {@code Cache-Control} policy so
+     * browsers and intermediaries can reuse responses without suppressing unknown-slug 404 defaults.</p>
+     *
      * @param slug The unique identifier for the lesson.
-     * @return An {@link Enrichment} object containing the lesson's enrichment data.
+     * @return Response containing the lesson's sanitized {@link Enrichment} data.
      */
     @GetMapping("/enrich")
-    public Enrichment enrich(@RequestParam(name = "slug", required = false) String slug) {
+    public ResponseEntity<Enrichment> enrich(@RequestParam(name = "slug", required = false) String slug) {
         GuidedLesson listedLesson = requireListedLesson(slug);
-        return guidedService.enrichmentForLesson(listedLesson.getSlug()).sanitized();
+        Enrichment enrichment =
+                guidedService.enrichmentForLesson(listedLesson.getSlug()).sanitized();
+        return ResponseEntity.ok()
+                .cacheControl(
+                        CacheControl.maxAge(GUIDED_ENRICHMENT_CACHE_MAX_AGE).cachePublic())
+                .body(enrichment);
     }
 
     /**

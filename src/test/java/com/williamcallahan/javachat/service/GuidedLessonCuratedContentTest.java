@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.williamcallahan.javachat.config.CacheConfig;
 import com.williamcallahan.javachat.config.SystemPromptConfig;
 import com.williamcallahan.javachat.model.GuidedLesson;
 import com.williamcallahan.javachat.service.markdown.UnifiedMarkdownService;
@@ -23,6 +24,7 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.json.JsonTest;
+import org.springframework.cache.concurrent.ConcurrentMapCacheManager;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import reactor.test.subscriber.TestSubscriber;
@@ -149,7 +151,8 @@ class GuidedLessonCuratedContentTest {
                 mock(ChatService.class),
                 mock(SystemPromptConfig.class),
                 new MarkdownService(new UnifiedMarkdownService()),
-                TEST_JDK_VERSION);
+                TEST_JDK_VERSION,
+                new ConcurrentMapCacheManager(CacheConfig.LESSON_ENRICHMENT_CACHE));
     }
 
     private static List<String> curatedClasspathLessonSlugs() throws IOException {

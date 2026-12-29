@@ -14,10 +14,10 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.document.Document;
+import org.springframework.cache.CacheManager;
 import org.springframework.stereotype.Service;
 
 /**
@@ -46,6 +46,7 @@ public class HybridSearchService {
     private final QdrantQueryExecutor qdrantQueryExecutor;
     private final QueryEncodingServices queryEncoding;
     private final QdrantCollectionScopeResolver collectionScopeResolver;
+    private final QueryEmbeddingCache queryEmbeddingCache;
 
     /**
      * Wires gRPC client and encoding dependencies for hybrid search.
@@ -53,14 +54,18 @@ public class HybridSearchService {
      * @param qdrantQueryExecutor bounded Qdrant query execution
      * @param queryEncoding grouped query-encoding collaborators
      * @param collectionScopeResolver Qdrant collection selection for retrieval constraints
+     * @param cacheManager application cache manager owning the bounded query-embedding cache
      */
     public HybridSearchService(
             QdrantQueryExecutor qdrantQueryExecutor,
             QueryEncodingServices queryEncoding,
-            QdrantCollectionScopeResolver collectionScopeResolver) {
+            QdrantCollectionScopeResolver collectionScopeResolver,
+            CacheManager cacheManager) {
         this.qdrantQueryExecutor = Objects.requireNonNull(qdrantQueryExecutor, "qdrantQueryExecutor");
         this.queryEncoding = Objects.requireNonNull(queryEncoding, "queryEncoding");
         this.collectionScopeResolver = Objects.requireNonNull(collectionScopeResolver, "collectionScopeResolver");
+        this.queryEmbeddingCache = new QueryEmbeddingCache(
+                queryEncoding.embeddingClient(), queryEncoding.embeddingModelKeepAlive(), cacheManager);
     }
 
     /**
@@ -105,28 +110,7 @@ public class HybridSearchService {
                     .toList();
         }
 
-        long embeddingStartNanos = System.nanoTime();
-        float[] denseVector;
-        try {
-            denseVector = queryEncoding
-                    .embeddingClient()
-                    .embed(
-                            LlmGatewayTier.Purpose.SEARCH_QUERY_EMBEDDING,
-                            query,
-                            LlmGatewayTier.LIVE,
-                            remainingStageBudget(stageDeadlineNanos));
-        } catch (EmbeddingServiceUnavailableException embeddingUnavailableException) {
-            queryEncoding
-                    .embeddingModelKeepAlive()
-                    .recordEmbeddingFailure(
-                            TimeUnit.NANOSECONDS.toMillis(Math.max(0L, System.nanoTime() - embeddingStartNanos)),
-                            embeddingUnavailableException);
-            throw embeddingUnavailableException;
-        }
-        queryEncoding
-                .embeddingModelKeepAlive()
-                .recordEmbeddingSuccess(
-                        TimeUnit.NANOSECONDS.toMillis(Math.max(0L, System.nanoTime() - embeddingStartNanos)));
+        float[] denseVector = queryEmbeddingCache.resolveDenseVector(query, stageDeadlineNanos);
         LexicalSparseVectorEncoder.SparseVector sparseVector =
                 queryEncoding.sparseVectorEncoder().encode(query);
         Duration queryTimeout = qdrantQueryExecutor.queryTimeout();
@@ -280,10 +264,6 @@ public class HybridSearchService {
 
     private static Duration remainingQueryTimeout(long queryDeadlineNanos) {
         return Duration.ofNanos(Math.max(0L, queryDeadlineNanos - System.nanoTime()));
-    }
-
-    private static Duration remainingStageBudget(long stageDeadlineNanos) {
-        return Duration.ofNanos(Math.max(0L, stageDeadlineNanos - System.nanoTime()));
     }
 
     private List<List<Document>> collectSearchResults(List<CollectionQueryDispatch> queryDispatches, int topK) {
