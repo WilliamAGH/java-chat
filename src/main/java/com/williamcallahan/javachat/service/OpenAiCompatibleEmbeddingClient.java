@@ -27,6 +27,7 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -63,6 +64,7 @@ public class OpenAiCompatibleEmbeddingClient implements EmbeddingClient, AutoClo
     private final RateLimitDecisionResolver rateLimitDecisionResolver;
     private final Duration liveRequestTimeout;
     private final Duration batchRequestTimeout;
+    private final LongSupplier nanoTime;
     private final AtomicInteger activeForegroundEmbeddingCount = new AtomicInteger();
 
     /**
@@ -233,19 +235,32 @@ public class OpenAiCompatibleEmbeddingClient implements EmbeddingClient, AutoClo
     static OpenAiCompatibleEmbeddingClient create(OpenAIClient client, GatewaySettings gatewaySettings) {
         OpenAIClient embeddingClient = Objects.requireNonNull(client, "client");
         return new OpenAiCompatibleEmbeddingClient(
-                embeddingClient, embeddingClient, Objects.requireNonNull(gatewaySettings, "gatewaySettings"), false);
+                embeddingClient,
+                embeddingClient,
+                Objects.requireNonNull(gatewaySettings, "gatewaySettings"),
+                false,
+                System::nanoTime);
     }
 
     OpenAiCompatibleEmbeddingClient(
             OpenAIClient liveEmbeddingClient, OpenAIClient batchEmbeddingClient, GatewaySettings gatewaySettings) {
-        this(liveEmbeddingClient, batchEmbeddingClient, gatewaySettings, true);
+        this(liveEmbeddingClient, batchEmbeddingClient, gatewaySettings, true, System::nanoTime);
+    }
+
+    OpenAiCompatibleEmbeddingClient(
+            OpenAIClient liveEmbeddingClient,
+            OpenAIClient batchEmbeddingClient,
+            GatewaySettings gatewaySettings,
+            LongSupplier nanoTime) {
+        this(liveEmbeddingClient, batchEmbeddingClient, gatewaySettings, true, nanoTime);
     }
 
     private OpenAiCompatibleEmbeddingClient(
             OpenAIClient liveEmbeddingClient,
             OpenAIClient batchEmbeddingClient,
             GatewaySettings gatewaySettings,
-            boolean closeBatchEmbeddingClient) {
+            boolean closeBatchEmbeddingClient,
+            LongSupplier nanoTime) {
         this.liveEmbeddingClient = Objects.requireNonNull(liveEmbeddingClient, "liveEmbeddingClient");
         this.batchEmbeddingClient = Objects.requireNonNull(batchEmbeddingClient, "batchEmbeddingClient");
         this.rateLimitDecisionResolver = new RateLimitDecisionResolver(new RateLimitHeaderParser());
@@ -263,6 +278,7 @@ public class OpenAiCompatibleEmbeddingClient implements EmbeddingClient, AutoClo
                 new RequestLaunchPacer(batchLimits.requestsPerSecond(), new EmbeddingProviderCooldown());
         this.liveRequestTimeout = liveLimits.totalTimeout();
         this.batchRequestTimeout = batchLimits.totalTimeout();
+        this.nanoTime = Objects.requireNonNull(nanoTime, "nanoTime");
         log.info(
                 "[EMBEDDING] Gateway request limits configured (liveConcurrency={}, liveRequestsPerSecond={}, batchConcurrency={}, batchRequestsPerSecond={})",
                 liveLimits.maxConcurrentRequests(),
@@ -362,7 +378,9 @@ public class OpenAiCompatibleEmbeddingClient implements EmbeddingClient, AutoClo
                 .inputOfArrayOfStrings(texts)
                 .build();
         Semaphore requestPermits = requestPermitsFor(requestTier);
-        long requestDeadlineNanos = System.nanoTime() + requestTimeout.toNanos();
+        long requestStartNanos = nanoTime.getAsLong();
+        long requestTimeoutNanos = requestTimeout.toNanos();
+        long requestDeadlineNanos = System.nanoTime() + requestTimeoutNanos;
         boolean requestPermitAcquired = false;
         try {
             if (!requestPermits.tryAcquire(
@@ -395,7 +413,9 @@ public class OpenAiCompatibleEmbeddingClient implements EmbeddingClient, AutoClo
                     texts.size(),
                     requestDeadlineNanos,
                     requestTier,
-                    callerBudgetConstrained);
+                    callerBudgetConstrained,
+                    requestStartNanos,
+                    requestTimeoutNanos);
         } catch (InterruptedException interruptedException) {
             Thread.currentThread().interrupt();
             throw new EmbeddingServiceTemporarilyUnavailableException(
@@ -404,11 +424,15 @@ public class OpenAiCompatibleEmbeddingClient implements EmbeddingClient, AutoClo
             recordProviderCooldown(exception, requestTier, purpose);
             throw wrapServiceError(exception, requestTier);
         } catch (OpenAIRetryableException exception) {
-            throw wrapRetryableError(exception, callerBudgetConstrained);
+            throw wrapRetryableError(
+                    exception,
+                    isCallerBudgetExhausted(callerBudgetConstrained, requestStartNanos, requestTimeoutNanos));
         } catch (EmbeddingServiceUnavailableException exception) {
             throw exception;
         } catch (RuntimeException exception) {
-            throw wrapFatalError(exception, callerBudgetConstrained);
+            throw wrapFatalError(
+                    exception,
+                    isCallerBudgetExhausted(callerBudgetConstrained, requestStartNanos, requestTimeoutNanos));
         } finally {
             if (requestPermitAcquired) {
                 requestPermits.release();
@@ -421,7 +445,9 @@ public class OpenAiCompatibleEmbeddingClient implements EmbeddingClient, AutoClo
             int expectedCount,
             long requestDeadlineNanos,
             LlmGatewayTier requestTier,
-            boolean callerBudgetConstrained)
+            boolean callerBudgetConstrained,
+            long requestStartNanos,
+            long requestTimeoutNanos)
             throws InterruptedException {
         try {
             CreateEmbeddingResponse embeddingResponse = embeddingResponseFuture.get(
@@ -435,12 +461,20 @@ public class OpenAiCompatibleEmbeddingClient implements EmbeddingClient, AutoClo
                     timeoutException,
                     callerBudgetConstrained);
         } catch (ExecutionException executionException) {
-            throw wrapAsyncFailure(executionException.getCause(), requestTier, callerBudgetConstrained);
+            throw wrapAsyncFailure(
+                    executionException.getCause(),
+                    requestTier,
+                    isCallerBudgetExhausted(callerBudgetConstrained, requestStartNanos, requestTimeoutNanos));
         }
     }
 
+    private boolean isCallerBudgetExhausted(
+            boolean callerBudgetConstrained, long requestStartNanos, long requestTimeoutNanos) {
+        return callerBudgetConstrained && (nanoTime.getAsLong() - requestStartNanos) >= requestTimeoutNanos;
+    }
+
     private EmbeddingServiceUnavailableException wrapAsyncFailure(
-            Throwable asyncFailure, LlmGatewayTier requestTier, boolean callerBudgetConstrained) {
+            Throwable asyncFailure, LlmGatewayTier requestTier, boolean callerBudgetExhausted) {
         Throwable providerFailure = asyncFailure;
         while (providerFailure instanceof CompletionException && providerFailure.getCause() != null) {
             providerFailure = providerFailure.getCause();
@@ -449,13 +483,13 @@ public class OpenAiCompatibleEmbeddingClient implements EmbeddingClient, AutoClo
             return wrapServiceError(serviceException, requestTier);
         }
         if (providerFailure instanceof OpenAIRetryableException retryableException) {
-            return wrapRetryableError(retryableException, callerBudgetConstrained);
+            return wrapRetryableError(retryableException, callerBudgetExhausted);
         }
         if (providerFailure instanceof EmbeddingServiceUnavailableException embeddingException) {
             return embeddingException;
         }
         if (providerFailure instanceof RuntimeException runtimeException) {
-            return wrapFatalError(runtimeException, callerBudgetConstrained);
+            return wrapFatalError(runtimeException, callerBudgetExhausted);
         }
         return new EmbeddingServiceTemporarilyUnavailableException("Remote embedding request failed", providerFailure);
     }

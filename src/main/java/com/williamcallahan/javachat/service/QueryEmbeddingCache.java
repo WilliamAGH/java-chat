@@ -1,7 +1,6 @@
 package com.williamcallahan.javachat.service;
 
 import com.williamcallahan.javachat.config.CacheConfig;
-import com.williamcallahan.javachat.support.AsciiTextNormalizer;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -13,19 +12,19 @@ import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.regex.Pattern;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 
 /**
- * Caches normalized query embeddings with single-flight coalescing across concurrent searches.
+ * Caches query embeddings with single-flight coalescing across concurrent searches.
  *
- * <p>Callers whose own stage deadline is shorter than the live embedding ceiling never flip global
- * embedding health when they time out, and waiters with remaining budget retry if an earlier
- * leader failed on a tighter deadline.</p>
+ * <p>Keys entries by embedding model and trimmed query text while preserving case and internal
+ * whitespace so distinct Java identifiers and literals never collide. Callers whose own stage
+ * deadline is shorter than the live embedding ceiling never flip global embedding health when they
+ * time out, and waiters with remaining budget retry if an earlier leader failed on a tighter
+ * deadline.</p>
  */
 final class QueryEmbeddingCache {
-    private static final Pattern WHITESPACE_RUN = Pattern.compile("\\s+");
     private static final Duration LIVE_EMBEDDING_TIMEOUT_CEILING = Duration.ofSeconds(15);
 
     private final EmbeddingClient embeddingClient;
@@ -139,8 +138,7 @@ final class QueryEmbeddingCache {
 
     private String cacheKey(String query) {
         String modelKey = Objects.requireNonNullElse(embeddingClient.modelName(), "");
-        String collapsed = WHITESPACE_RUN.matcher(query.trim()).replaceAll(" ");
-        return modelKey + "\u0000" + AsciiTextNormalizer.toLowerAscii(collapsed);
+        return modelKey + "\u0000" + query.trim();
     }
 
     private static boolean hasRemainingStageBudget(long stageDeadlineNanos) {

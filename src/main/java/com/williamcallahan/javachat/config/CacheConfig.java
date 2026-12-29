@@ -34,7 +34,7 @@ public class CacheConfig {
     /** Cache storing deterministic guided-lesson enrichment responses before retrieval runs. */
     public static final String LESSON_ENRICHMENT_CACHE = "lesson-enrichment-cache";
 
-    /** Cache storing dense query embedding vectors keyed by model and normalized query text. */
+    /** Cache storing dense query embedding vectors keyed by model and trimmed query text. */
     public static final String QUERY_EMBEDDING_CACHE = "query-embedding-cache";
 
     /** Reserved cache name retained with bounded defaults for chat cache callers. */

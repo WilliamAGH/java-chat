@@ -290,6 +290,42 @@ class EmbeddingModelKeepAliveTest {
     }
 
     @Test
+    void recordEmbeddingAvailableClearsRetainedFailuresWhilePreservingReadyAndSlowState() {
+        SequencedEmbeddingClient embeddingClient = new SequencedEmbeddingClient();
+        MutableNanoTime clock = new MutableNanoTime();
+        EmbeddingModelKeepAlive keepAlive = new EmbeddingModelKeepAlive(embeddingClient, clock);
+
+        keepAlive.recordEmbeddingSuccess(45L);
+        keepAlive.recordEmbeddingFailure(120L, new EmbeddingServiceUnavailableException("transient live failure"));
+        assertEquals(Status.UP, keepAlive.health().getStatus());
+        assertEquals(1, keepAlive.health().getDetails().get("consecutiveFailures"));
+
+        keepAlive.recordEmbeddingAvailable();
+        assertEquals("READY", keepAlive.health().getDetails().get("lifecycle").toString());
+        assertEquals(120L, keepAlive.health().getDetails().get("lastProbeDurationMs"));
+        assertEquals(0, keepAlive.health().getDetails().get("consecutiveFailures"));
+
+        keepAlive.recordEmbeddingFailure(120L, new EmbeddingServiceUnavailableException("later isolated failure"));
+        assertEquals(Status.UP, keepAlive.health().getStatus());
+        assertEquals(1, keepAlive.health().getDetails().get("consecutiveFailures"));
+
+        keepAlive.recordEmbeddingSuccess(6_001L);
+        keepAlive.recordEmbeddingFailure(120L, new EmbeddingServiceUnavailableException("slow transient failure"));
+        assertEquals("SLOW", keepAlive.health().getDetails().get("lifecycle").toString());
+        assertEquals(1, keepAlive.health().getDetails().get("consecutiveFailures"));
+
+        keepAlive.recordEmbeddingAvailable();
+        assertEquals("SLOW", keepAlive.health().getDetails().get("lifecycle").toString());
+        assertEquals(120L, keepAlive.health().getDetails().get("lastProbeDurationMs"));
+        assertEquals(1, keepAlive.health().getDetails().get("consecutiveSlowProbes"));
+        assertEquals(0, keepAlive.health().getDetails().get("consecutiveFailures"));
+
+        keepAlive.recordEmbeddingFailure(120L, new EmbeddingServiceUnavailableException("later slow failure"));
+        assertEquals(Status.UP, keepAlive.health().getStatus());
+        assertEquals(1, keepAlive.health().getDetails().get("consecutiveFailures"));
+    }
+
+    @Test
     void unexpectedProbeFailurePropagatesWithoutChangingHealth() {
         SequencedEmbeddingClient embeddingClient =
                 new SequencedEmbeddingClient(ProbeOutcome.SUCCESS, ProbeOutcome.UNEXPECTED);

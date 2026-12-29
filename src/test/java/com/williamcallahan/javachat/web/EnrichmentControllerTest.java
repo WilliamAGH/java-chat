@@ -14,6 +14,7 @@ import com.williamcallahan.javachat.config.CacheConfig;
 import com.williamcallahan.javachat.config.WebMvcConfig;
 import com.williamcallahan.javachat.model.Enrichment;
 import com.williamcallahan.javachat.service.EnrichmentService;
+import com.williamcallahan.javachat.service.QueryEnrichmentService;
 import com.williamcallahan.javachat.service.RetrievalService;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -28,10 +29,15 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * Verifies enrichment endpoints return expected payloads under WebMvcTest.
+ * Verifies enrichment endpoints delegate to cached query enrichment with lossless keys.
  */
 @WebMvcTest(controllers = EnrichmentController.class)
-@Import({AppProperties.class, WebMvcConfig.class, EnrichmentControllerTest.TestCacheConfiguration.class})
+@Import({
+    AppProperties.class,
+    WebMvcConfig.class,
+    QueryEnrichmentService.class,
+    EnrichmentControllerTest.TestCacheConfiguration.class
+})
 @org.springframework.test.context.TestPropertySource(properties = "app.docs.jdk-version=24")
 @org.springframework.security.test.context.support.WithMockUser
 class EnrichmentControllerTest {
@@ -99,20 +105,28 @@ class EnrichmentControllerTest {
     }
 
     @Test
-    void enrichCachesNormalizedQueryBeforeRetrieval() throws Exception {
+    void enrichCachesTrimmedQueryWhilePreservingCaseAndInternalWhitespace() throws Exception {
         cacheManager.getCache(CacheConfig.QUERY_ENRICHMENT_CACHE).clear();
         given(retrievalService.retrieve(any())).willReturn(List.of());
         given(enrichmentService.enrich(any(), any(), any()))
-                .willReturn(withItems(List.of("Use List.of"), List.of("Immutable"), List.of("Java 24")));
+                .willReturn(withItems(List.of("exact"), List.of("Immutable"), List.of("Java 24")))
+                .willReturn(withItems(List.of("lowercase"), List.of("Immutable"), List.of("Java 24")))
+                .willReturn(withItems(List.of("double-space"), List.of("Immutable"), List.of("Java 24")));
 
-        mvc.perform(get("/api/enrich").param("q", "  Java   Records  "))
+        mvc.perform(get("/api/enrich").param("q", "  \"A\".equals(\"A\")  "))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.hints", contains("Use List.of")));
-        mvc.perform(get("/api/chat/enrich").param("q", "java records"))
+                .andExpect(jsonPath("$.hints", contains("exact")));
+        mvc.perform(get("/api/chat/enrich").param("q", "\"A\".equals(\"A\")"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.hints", contains("Use List.of")));
+                .andExpect(jsonPath("$.hints", contains("exact")));
+        mvc.perform(get("/api/enrich").param("q", "\"A\".equals(\"a\")"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hints", contains("lowercase")));
+        mvc.perform(get("/api/enrich").param("q", "\"A\".equals(\"A\"  )"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hints", contains("double-space")));
 
-        verify(retrievalService, times(1)).retrieve(any());
-        verify(enrichmentService, times(1)).enrich(any(), any(), any());
+        verify(retrievalService, times(3)).retrieve(any());
+        verify(enrichmentService, times(3)).enrich(any(), any(), any());
     }
 }

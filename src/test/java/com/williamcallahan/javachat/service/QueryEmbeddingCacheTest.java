@@ -27,13 +27,15 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.springframework.cache.concurrent.ConcurrentMapCacheManager;
 
-/** Verifies normalized query-embedding caching, single-flight coalescing, and timeout accounting. */
+/** Verifies lossless query-embedding caching, single-flight coalescing, and timeout accounting. */
 class QueryEmbeddingCacheTest {
     private static final float[] EXPECTED_VECTOR = {0.1f, 0.2f, 0.3f};
+    private static final float[] DISTINCT_CASE_VECTOR = {0.4f, 0.5f, 0.6f};
+    private static final float[] DISTINCT_WHITESPACE_VECTOR = {0.7f, 0.8f, 0.9f};
     private static final Duration GENEROUS_STAGE_BUDGET = Duration.ofSeconds(60);
 
     @Test
-    void cachesNormalizedQueryEmbeddingsAcrossEquivalentQueries() {
+    void cachesTrimmedQueryEmbeddingsWhilePreservingCaseAndInternalWhitespace() {
         EmbeddingClient embeddingClient = mock(EmbeddingClient.class);
         EmbeddingModelKeepAlive embeddingModelKeepAlive = mock(EmbeddingModelKeepAlive.class);
         when(embeddingClient.embed(
@@ -41,28 +43,34 @@ class QueryEmbeddingCacheTest {
                         any(String.class),
                         eq(LlmGatewayTier.LIVE),
                         any(Duration.class)))
-                .thenReturn(EXPECTED_VECTOR);
+                .thenReturn(EXPECTED_VECTOR)
+                .thenReturn(DISTINCT_CASE_VECTOR)
+                .thenReturn(DISTINCT_WHITESPACE_VECTOR);
         QueryEmbeddingCache cache = new QueryEmbeddingCache(
                 embeddingClient,
                 embeddingModelKeepAlive,
                 new ConcurrentMapCacheManager(CacheConfig.QUERY_EMBEDDING_CACHE));
 
-        float[] first = cache.resolveDenseVector("  Java   25  Streams ", generousDeadlineNanos());
-        float[] second = cache.resolveDenseVector("java 25 streams", generousDeadlineNanos());
+        float[] first = cache.resolveDenseVector("  \"A\".equals(\"A\")  ", generousDeadlineNanos());
+        float[] trimmedHit = cache.resolveDenseVector("\"A\".equals(\"A\")", generousDeadlineNanos());
+        float[] distinctCase = cache.resolveDenseVector("\"A\".equals(\"a\")", generousDeadlineNanos());
+        float[] distinctWhitespace = cache.resolveDenseVector("\"a  b\"", generousDeadlineNanos());
 
         assertArrayEquals(EXPECTED_VECTOR, first);
-        assertArrayEquals(EXPECTED_VECTOR, second);
-        verify(embeddingClient, times(1))
+        assertArrayEquals(EXPECTED_VECTOR, trimmedHit);
+        assertArrayEquals(DISTINCT_CASE_VECTOR, distinctCase);
+        assertArrayEquals(DISTINCT_WHITESPACE_VECTOR, distinctWhitespace);
+        verify(embeddingClient, times(3))
                 .embed(
                         eq(LlmGatewayTier.Purpose.SEARCH_QUERY_EMBEDDING),
                         any(String.class),
                         eq(LlmGatewayTier.LIVE),
                         any(Duration.class));
-        verify(embeddingModelKeepAlive, times(1)).recordEmbeddingSuccess(any(Long.class));
+        verify(embeddingModelKeepAlive, times(3)).recordEmbeddingSuccess(any(Long.class));
     }
 
     @Test
-    void coalescesConcurrentNormalizedQueryEmbeddingsIntoOneSingleFlightCall()
+    void coalescesConcurrentTrimmedEquivalentQueriesIntoOneSingleFlightCall()
             throws InterruptedException, ExecutionException, TimeoutException {
         EmbeddingClient embeddingClient = mock(EmbeddingClient.class);
         EmbeddingModelKeepAlive embeddingModelKeepAlive = mock(EmbeddingModelKeepAlive.class);
@@ -90,7 +98,7 @@ class QueryEmbeddingCacheTest {
                     () -> cache.resolveDenseVector("Java 25 Streams", generousDeadlineNanos()), executor);
             assertTrue(embeddingDispatched.await(5, TimeUnit.SECONDS));
             CompletableFuture<float[]> secondSearch = CompletableFuture.supplyAsync(
-                    () -> cache.resolveDenseVector("  java   25  streams ", generousDeadlineNanos()), executor);
+                    () -> cache.resolveDenseVector("  Java 25 Streams ", generousDeadlineNanos()), executor);
             TimeUnit.MILLISECONDS.sleep(100);
             allowEmbeddingReturn.countDown();
 

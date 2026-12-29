@@ -127,21 +127,32 @@ public class EmbeddingModelKeepAlive implements HealthIndicator {
     }
 
     /**
-     * Marks an initializing or unavailable provider ready after a multi-batch embedding succeeds.
+     * Marks an initializing or unavailable provider ready after a multi-batch embedding succeeds,
+     * and clears any retained failure count while already healthy.
      *
      * <p>Multi-batch ingestion durations are not comparable to single-query latency, so READY and
-     * SLOW observations keep their existing duration and slow-probe counters unchanged.</p>
+     * SLOW observations keep their existing lifecycle, duration, and slow-probe counters unchanged.</p>
      */
     public void recordEmbeddingAvailable() {
         EmbeddingProbeSnapshot previousProbe;
         EmbeddingProbeSnapshot updatedProbe;
         synchronized (stateLock) {
             previousProbe = latestProbe;
-            if (previousProbe.lifecycle() != EmbeddingProbeLifecycle.INITIALIZING
-                    && previousProbe.lifecycle() != EmbeddingProbeLifecycle.UNAVAILABLE) {
+            if (previousProbe.lifecycle() == EmbeddingProbeLifecycle.INITIALIZING
+                    || previousProbe.lifecycle() == EmbeddingProbeLifecycle.UNAVAILABLE) {
+                updatedProbe = new EmbeddingProbeSnapshot(EmbeddingProbeLifecycle.READY, 0L, 0, 0, 0, false, 0L);
+            } else if (previousProbe.consecutiveFailures() > 0) {
+                updatedProbe = new EmbeddingProbeSnapshot(
+                        previousProbe.lifecycle(),
+                        previousProbe.durationMillis(),
+                        previousProbe.consecutiveSlowProbes(),
+                        0,
+                        0,
+                        false,
+                        0L);
+            } else {
                 return;
             }
-            updatedProbe = new EmbeddingProbeSnapshot(EmbeddingProbeLifecycle.READY, 0L, 0, 0, 0, false, 0L);
             latestProbe = updatedProbe;
         }
         logSuccess(previousProbe, updatedProbe);

@@ -27,6 +27,7 @@ import com.openai.models.embeddings.EmbeddingCreateParams;
 import com.openai.services.async.EmbeddingServiceAsync;
 import com.williamcallahan.javachat.support.logging.ExpectedLogEvents;
 import java.io.InterruptedIOException;
+import java.net.SocketTimeoutException;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -39,6 +40,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicLongArray;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -1139,25 +1141,50 @@ class OpenAiCompatibleEmbeddingClientTest {
     }
 
     @Test
-    void callerBudgetTimeoutDoesNotAffectProviderHealthWhileFullLiveTimeoutDoes() {
+    void connectTimeoutWithRemainingCallerBudgetAffectsHealthWhileBudgetExpiryDoesNot() {
         OpenAIClient liveClient = mock(OpenAIClient.class);
         OpenAIClient batchClient = mock(OpenAIClient.class);
         EmbeddingServiceAsync liveEmbeddingService = mockAsyncEmbeddingService(liveClient);
+        AtomicLong elapsedNanos = new AtomicLong();
+        Duration callerBudget = Duration.ofSeconds(14);
         when(liveEmbeddingService.create(any(), any(RequestOptions.class)))
-                .thenReturn(CompletableFuture.failedFuture(
-                        new OpenAIIoException("Request failed", new InterruptedIOException("timeout"))));
+                .thenAnswer(invocation -> {
+                    elapsedNanos.addAndGet(Duration.ofSeconds(10).toNanos());
+                    return CompletableFuture.failedFuture(
+                            new OpenAIIoException("Request failed", new SocketTimeoutException("connect timed out")));
+                })
+                .thenAnswer(invocation -> {
+                    elapsedNanos.addAndGet(callerBudget.toNanos());
+                    return CompletableFuture.failedFuture(
+                            new OpenAIIoException("Request failed", new InterruptedIOException("timeout")));
+                })
+                .thenAnswer(invocation -> {
+                    elapsedNanos.addAndGet(EXPECTED_LIVE_EMBEDDING_TIMEOUT.toNanos());
+                    return CompletableFuture.failedFuture(
+                            new OpenAIIoException("Request failed", new InterruptedIOException("timeout")));
+                });
 
         try (OpenAiCompatibleEmbeddingClient embeddingClient =
-                new OpenAiCompatibleEmbeddingClient(liveClient, batchClient, gatewaySettings())) {
-            EmbeddingServiceTemporarilyUnavailableException callerBudgetFailure = assertThrows(
+                new OpenAiCompatibleEmbeddingClient(liveClient, batchClient, gatewaySettings(), elapsedNanos::get)) {
+            EmbeddingServiceTemporarilyUnavailableException connectTimeoutFailure = assertThrows(
                     EmbeddingServiceTemporarilyUnavailableException.class,
                     () -> embeddingClient.embed(
                             LlmGatewayTier.Purpose.SEARCH_QUERY_EMBEDDING,
-                            List.of("tight query"),
+                            List.of("connect timeout query"),
                             LlmGatewayTier.LIVE,
-                            CALLER_OWNED_LIVE_REQUEST_BUDGET));
-            assertFalse(callerBudgetFailure.affectsProviderHealth());
-            assertTrue(callerBudgetFailure.providerContacted());
+                            callerBudget));
+            assertTrue(connectTimeoutFailure.affectsProviderHealth());
+            assertTrue(connectTimeoutFailure.providerContacted());
+
+            EmbeddingServiceTemporarilyUnavailableException budgetExpiryFailure = assertThrows(
+                    EmbeddingServiceTemporarilyUnavailableException.class,
+                    () -> embeddingClient.embed(
+                            LlmGatewayTier.Purpose.SEARCH_QUERY_EMBEDDING,
+                            List.of("budget expiry query"),
+                            LlmGatewayTier.LIVE,
+                            callerBudget));
+            assertFalse(budgetExpiryFailure.affectsProviderHealth());
+            assertTrue(budgetExpiryFailure.providerContacted());
 
             EmbeddingServiceTemporarilyUnavailableException fullLiveFailure = assertThrows(
                     EmbeddingServiceTemporarilyUnavailableException.class,
