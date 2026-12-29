@@ -74,13 +74,18 @@ class HybridVectorServiceTest {
         qdrantClient = mock(QdrantClient.class);
         embeddingClient = mock(EmbeddingClient.class);
         when(embeddingClient.dimensions()).thenReturn(2);
+        when(embeddingClient.modelName()).thenReturn("test-embedding-model");
         sparseVectorEncoder = mock(LexicalSparseVectorEncoder.class);
         AppProperties appProperties = new AppProperties();
         QdrantCollectionNames collectionNames = appProperties.getQdrant().getCollections();
         collectionNames.setDocs(COLLECTION_NAME);
         appProperties.getQdrant().setCollections(collectionNames);
-        hybridVectorService =
-                new HybridVectorService(qdrantClient, embeddingClient, sparseVectorEncoder, appProperties);
+        hybridVectorService = new HybridVectorService(
+                qdrantClient,
+                embeddingClient,
+                new EmbeddingModelKeepAlive(embeddingClient),
+                sparseVectorEncoder,
+                appProperties);
     }
 
     @Test

@@ -12,16 +12,19 @@ import org.springframework.stereotype.Component;
  * focused on orchestration concerns while preserving one-step query encoding assembly.</p>
  *
  * @param embeddingClient embedding client for dense query vectors
+ * @param embeddingModelKeepAlive passive health tracker updated from live query embeddings
  * @param sparseVectorEncoder sparse encoder for lexical query vectors
  * @param constraintBuilder builder for Qdrant payload filters from retrieval constraints
  */
 @Component
 public record QueryEncodingServices(
         EmbeddingClient embeddingClient,
+        EmbeddingModelKeepAlive embeddingModelKeepAlive,
         LexicalSparseVectorEncoder sparseVectorEncoder,
         QdrantRetrievalConstraintBuilder constraintBuilder) {
     public QueryEncodingServices {
         Objects.requireNonNull(embeddingClient, "embeddingClient");
+        Objects.requireNonNull(embeddingModelKeepAlive, "embeddingModelKeepAlive");
         Objects.requireNonNull(sparseVectorEncoder, "sparseVectorEncoder");
         Objects.requireNonNull(constraintBuilder, "constraintBuilder");
     }

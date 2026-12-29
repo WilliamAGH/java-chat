@@ -27,6 +27,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.document.Document;
@@ -60,6 +61,7 @@ public class HybridVectorService {
 
     private final QdrantClient qdrantClient;
     private final EmbeddingClient embeddingClient;
+    private final EmbeddingModelKeepAlive embeddingModelKeepAlive;
     private final LexicalSparseVectorEncoder sparseVectorEncoder;
     private final AppProperties appProperties;
 
@@ -68,16 +70,19 @@ public class HybridVectorService {
      *
      * @param qdrantClient Qdrant gRPC client
      * @param embeddingClient embedding client for dense vectors
+     * @param embeddingModelKeepAlive passive health tracker updated from batch embedding outcomes
      * @param sparseVectorEncoder sparse encoder for lexical vectors
      * @param appProperties application configuration
      */
     public HybridVectorService(
             QdrantClient qdrantClient,
             EmbeddingClient embeddingClient,
+            EmbeddingModelKeepAlive embeddingModelKeepAlive,
             LexicalSparseVectorEncoder sparseVectorEncoder,
             AppProperties appProperties) {
         this.qdrantClient = Objects.requireNonNull(qdrantClient, "qdrantClient");
         this.embeddingClient = Objects.requireNonNull(embeddingClient, "embeddingClient");
+        this.embeddingModelKeepAlive = Objects.requireNonNull(embeddingModelKeepAlive, "embeddingModelKeepAlive");
         this.sparseVectorEncoder = Objects.requireNonNull(sparseVectorEncoder, "sparseVectorEncoder");
         this.appProperties = Objects.requireNonNull(appProperties, "appProperties");
     }
@@ -475,8 +480,18 @@ public class HybridVectorService {
         String denseVectorName = appProperties.getQdrant().getDenseVectorName();
         String sparseVectorName = appProperties.getQdrant().getSparseVectorName();
 
-        List<float[]> embeddings = Objects.requireNonNull(
-                EmbeddingBatchEmbedder.embedDocuments(purpose, embeddingClient, documents), "embeddings");
+        long embeddingStartNanos = System.nanoTime();
+        List<float[]> embeddings;
+        try {
+            embeddings = Objects.requireNonNull(
+                    EmbeddingBatchEmbedder.embedDocuments(purpose, embeddingClient, documents), "embeddings");
+        } catch (EmbeddingServiceUnavailableException embeddingUnavailableException) {
+            embeddingModelKeepAlive.recordEmbeddingFailure(
+                    TimeUnit.NANOSECONDS.toMillis(Math.max(0L, System.nanoTime() - embeddingStartNanos)),
+                    embeddingUnavailableException);
+            throw embeddingUnavailableException;
+        }
+        embeddingModelKeepAlive.recordEmbeddingAvailable();
         if (embeddings.size() != documents.size()) {
             throw new IllegalStateException(
                     "Embedding count mismatch: expected " + documents.size() + " but received " + embeddings.size());

@@ -6,7 +6,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * Schedules embedding health probes only in long-running server processes.
+ * Schedules a single startup embedding check and backoff-gated recovery checks in server processes.
  *
  * <p>CLI ingestion processes retain the health contributor but never add background embedding
  * traffic while their batch workload is active.</p>
@@ -14,9 +14,8 @@ import org.springframework.stereotype.Component;
 @Component
 @Profile("!cli & !cli-github")
 public final class EmbeddingModelKeepAliveScheduler {
-    private static final long KEEP_ALIVE_INTERVAL_MILLIS = 240_000L;
-    private static final long STARTUP_WARMUP_DELAY_MILLIS = 5_000L;
-    private static final long UNAVAILABLE_RECOVERY_INTERVAL_MILLIS = 30_000L;
+    static final long STARTUP_PROBE_DELAY_MILLIS = 5_000L;
+    static final long RECOVERY_CHECK_INTERVAL_MILLIS = 60_000L;
 
     private final EmbeddingModelKeepAlive embeddingModelKeepAlive;
 
@@ -28,18 +27,12 @@ public final class EmbeddingModelKeepAliveScheduler {
     }
 
     /**
-     * Starts probes on a fixed cadence so slow starts do not extend the provider idle window.
+     * Runs the initial startup probe once and checks due exponential-backoff recovery probes.
+     *
+     * <p>Once health is READY or SLOW, ticks return without contacting the embedding provider.</p>
      */
-    @Scheduled(initialDelay = STARTUP_WARMUP_DELAY_MILLIS, fixedRate = KEEP_ALIVE_INTERVAL_MILLIS)
-    public void keepEmbeddingModelWarm() {
-        embeddingModelKeepAlive.keepEmbeddingModelWarm();
-    }
-
-    /**
-     * Rechecks unavailable providers before container health exhausts its retry budget.
-     */
-    @Scheduled(initialDelay = UNAVAILABLE_RECOVERY_INTERVAL_MILLIS, fixedDelay = UNAVAILABLE_RECOVERY_INTERVAL_MILLIS)
-    public void retryUnavailableEmbeddingModel() {
-        embeddingModelKeepAlive.retryUnavailableEmbeddingModel();
+    @Scheduled(initialDelay = STARTUP_PROBE_DELAY_MILLIS, fixedDelay = RECOVERY_CHECK_INTERVAL_MILLIS)
+    public void checkEmbeddingModelAvailability() {
+        embeddingModelKeepAlive.probeIfDue();
     }
 }
