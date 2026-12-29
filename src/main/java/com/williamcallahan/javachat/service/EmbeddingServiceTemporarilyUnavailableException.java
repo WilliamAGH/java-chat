@@ -45,4 +45,9 @@ public class EmbeddingServiceTemporarilyUnavailableException extends EmbeddingSe
     public boolean providerContacted() {
         return true;
     }
+
+    /** Distinguishes caller-budget timeouts and batch-tier rate limits from provider outages. */
+    public boolean affectsProviderHealth() {
+        return true;
+    }
 }

@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 
 import com.williamcallahan.javachat.application.prompt.PromptTruncator;
 import com.williamcallahan.javachat.config.AppProperties;
+import com.williamcallahan.javachat.config.CacheConfig;
 import com.williamcallahan.javachat.config.DocsSourceRegistry;
 import com.williamcallahan.javachat.config.SystemPromptConfig;
 import com.williamcallahan.javachat.domain.prompt.ContextDocumentSegment;
@@ -39,6 +40,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.ai.document.Document;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.json.JsonTest;
+import org.springframework.cache.concurrent.ConcurrentMapCacheManager;
 import tools.jackson.databind.ObjectMapper;
 
 /** Verifies every guided retrieval flow is grounded in its lesson-owned official source scope. */
@@ -458,6 +460,34 @@ class GuidedLearningServiceCitationTest {
                 .allMatch(contextDocument -> contextDocument.priority() == PromptSegmentPriority.HIGH));
     }
 
+    @Test
+    void enrichmentForLessonCachesCanonicalLessonBeforeRetrieval() {
+        GuidedLesson guidedLesson = guidedLesson();
+        GuidedTOCProvider tocProvider = mock(GuidedTOCProvider.class);
+        when(tocProvider.findBySlug("STRINGS")).thenReturn(Optional.of(guidedLesson));
+        when(tocProvider.findBySlug(LESSON_SLUG)).thenReturn(Optional.of(guidedLesson));
+
+        Document officialSourceDocument = officialSourceDocument(guidedLesson);
+        RetrievalService retrievalService = mock(RetrievalService.class);
+        when(retrievalService.retrieve(anyString(), any(RetrievalConstraint.class), any(), anyLong()))
+                .thenReturn(List.of(officialSourceDocument));
+
+        EnrichmentService enrichmentService = mock(EnrichmentService.class);
+        Enrichment lessonEnrichment = emptyEnrichment();
+        when(enrichmentService.enrich(anyString(), eq(TEST_JDK_VERSION), eq(List.of(OFFICIAL_SOURCE_TEXT))))
+                .thenReturn(lessonEnrichment);
+
+        GuidedLearningService guidedLearningService = guidedLearningService(
+                tocProvider, retrievalService, enrichmentService, mock(ChatService.class), systemPromptConfig());
+
+        assertEquals(lessonEnrichment, guidedLearningService.enrichmentForLesson("STRINGS"));
+        assertEquals(lessonEnrichment, guidedLearningService.enrichmentForLesson(LESSON_SLUG));
+        verify(retrievalService, org.mockito.Mockito.times(1))
+                .retrieve(anyString(), any(RetrievalConstraint.class), any(), anyLong());
+        verify(enrichmentService, org.mockito.Mockito.times(1))
+                .enrich(anyString(), eq(TEST_JDK_VERSION), eq(List.of(OFFICIAL_SOURCE_TEXT)));
+    }
+
     private static GuidedLearningService guidedLearningService(
             GuidedTOCProvider tocProvider,
             RetrievalService retrievalService,
@@ -471,7 +501,8 @@ class GuidedLearningServiceCitationTest {
                 chatService,
                 systemPromptConfig,
                 new MarkdownService(new UnifiedMarkdownService()),
-                TEST_JDK_VERSION);
+                TEST_JDK_VERSION,
+                new ConcurrentMapCacheManager(CacheConfig.LESSON_ENRICHMENT_CACHE));
     }
 
     private static void assertCitation(Citation citation, String expectedUrl, String expectedTitle) {

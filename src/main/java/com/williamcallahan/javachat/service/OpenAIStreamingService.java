@@ -1,7 +1,6 @@
 package com.williamcallahan.javachat.service;
 
 import com.openai.client.OpenAIClient;
-import com.openai.client.okhttp.OpenAIOkHttpClient;
 import com.openai.core.RequestOptions;
 import com.openai.core.Timeout;
 import com.openai.core.http.AsyncStreamResponse;
@@ -24,14 +23,12 @@ import com.williamcallahan.javachat.domain.prompt.CompletionPrompt;
 import com.williamcallahan.javachat.domain.prompt.ContextDocumentSegment;
 import com.williamcallahan.javachat.domain.prompt.StructuredPrompt;
 import com.williamcallahan.javachat.domain.text.UnicodeVisibleContent;
-import com.williamcallahan.javachat.support.OpenAiSdkUrlNormalizer;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
@@ -51,8 +48,11 @@ public class OpenAIStreamingService {
 
     private static final String PROVIDER_UNAVAILABLE_MESSAGE =
             "LLM providers unavailable - active provider is rate limited or misconfigured";
+
     /** OpenAI-compatible client when configured. */
     private OpenAIClient openAiClient;
+
+    private volatile CancellableOpenAiHttpClient cancellableHttpClient;
 
     private volatile boolean isAvailable;
     private final MeterRegistry meterRegistry;
@@ -192,7 +192,7 @@ public class OpenAIStreamingService {
         java.util.Objects.requireNonNull(purpose, "purpose");
         return Mono.defer(() -> {
             RateLimitService.ApiProvider configuredProvider = providerRoutingService.configuredProvider();
-            ResponseCreateParams requestParameters =
+            ResponseCreateParams baseRequestParameters =
                     buildCompletionRequest(prompt, temperature, configuration).toBuilder()
                             .promptCacheKey(requestFactory.promptCacheKey(purpose, prompt.instructions()))
                             .putAdditionalHeader(
@@ -207,30 +207,29 @@ public class OpenAIStreamingService {
             OpenAiProviderCandidate providerAdmission = requireConfiguredProviderAdmission();
 
             log.info("[LLM] Complete started (providerId={})", configuredProvider.ordinal());
-            CompletableFuture<String> completionFuture = providerAdmission
-                    .client()
-                    .async()
-                    .responses()
-                    .create(requestParameters, requestOptions)
-                    .thenApply(providerResponse -> {
-                        recordUsage(providerResponse, purpose);
-                        return extractTextFromCompletedResponse(providerResponse);
-                    });
-            CompletableFuture<String> accountedCompletionFuture =
-                    completionFuture.whenComplete((completionText, completionFailure) -> {
-                        if (completionFailure == null) {
-                            providerRoutingService.recordProviderSuccess(configuredProvider);
-                            log.debug("[LLM] Complete succeeded (providerId={})", configuredProvider.ordinal());
-                            return;
-                        }
+            return CancellableOpenAiHttpClient.executeTrackedCompletion(
+                    cancellableHttpClient,
+                    baseRequestParameters,
+                    requestParameters -> providerAdmission
+                            .client()
+                            .async()
+                            .responses()
+                            .create(requestParameters, requestOptions)
+                            .thenApply(providerResponse -> {
+                                recordUsage(providerResponse, purpose);
+                                return extractTextFromCompletedResponse(providerResponse);
+                            }),
+                    () -> {
+                        providerRoutingService.recordProviderSuccess(configuredProvider);
+                        log.debug("[LLM] Complete succeeded (providerId={})", configuredProvider.ordinal());
+                    },
+                    () -> log.debug("[LLM] Complete cancelled (providerId={})", configuredProvider.ordinal()),
+                    completionFailure -> {
                         Throwable upstreamFailure = unwrapCompletionFailure(completionFailure);
                         recordProviderFailurePreservingUpstream(configuredProvider, upstreamFailure);
                         log.error(
                                 "[LLM] Complete failed (providerId={})", configuredProvider.ordinal(), upstreamFailure);
                     });
-            // The SDK returns dependent futures whose cancellation does not reach the underlying
-            // OkHttp call. Let the request-owned SDK timeout finish parsing and close its response.
-            return Mono.fromFuture(accountedCompletionFuture, true);
         });
     }
 
@@ -440,15 +439,15 @@ public class OpenAIStreamingService {
 
     private OpenAIClient createClient(String apiKey, String baseUrl) {
         String requestTier = resolvedLlmGatewayTier();
-        return OpenAIOkHttpClient.builder()
-                .apiKey(apiKey)
-                .baseUrl(OpenAiSdkUrlNormalizer.normalize(baseUrl))
-                // Caller-owned request timeouts and provider routing own failure handling.
-                // SDK retry sleeps interfere with reactive cancellation.
-                .maxRetries(0)
-                .putHeader(LlmGatewayTier.REQUEST_TIER_HEADER, requestTier)
-                .putAllHeaders(LlmGatewayClientHost.clientHeaders())
-                .build();
+        CancellableOpenAiHttpClient trackedHttpClient = CancellableOpenAiHttpClient.createDefault();
+        this.cancellableHttpClient = trackedHttpClient;
+        return CancellableOpenAiHttpClient.createOpenAiClient(apiKey, baseUrl, requestTier, trackedHttpClient);
+    }
+
+    void installClient(OpenAIClient client, CancellableOpenAiHttpClient trackedHttpClient) {
+        this.openAiClient = client;
+        this.cancellableHttpClient = trackedHttpClient;
+        this.isAvailable = providerRoutingService.hasConfiguredProviderClient(client);
     }
 
     private LlmGatewayTier workloadTier() {

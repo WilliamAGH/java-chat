@@ -150,7 +150,9 @@ public class EmbeddingModelKeepAlive implements HealthIndicator {
     /**
      * Records a failed real embedding call without blocking on active background probes.
      *
-     * <p>Local pre-contact cooldown rejections carry no provider health signal and are ignored.
+     * <p>Local pre-contact cooldown rejections, batch-tier HTTP 429s, and caller-budget timeouts
+     * carry no live provider health signal and are ignored. From READY or SLOW, health flips to
+     * {@code UNAVAILABLE} only after {@value #REPEATED_PROBE_ALERT_COUNT} consecutive live failures.
      * Additional passive failures while already unavailable increment {@code consecutiveFailures}
      * without extending the scheduled recovery backoff window.</p>
      *
@@ -160,7 +162,7 @@ public class EmbeddingModelKeepAlive implements HealthIndicator {
     public void recordEmbeddingFailure(
             long durationMillis, EmbeddingServiceUnavailableException embeddingUnavailableException) {
         Objects.requireNonNull(embeddingUnavailableException, "embeddingUnavailableException");
-        if (isPreContactCooldownRejection(embeddingUnavailableException)) {
+        if (!affectsProviderHealth(embeddingUnavailableException)) {
             return;
         }
         recordFailure(Math.max(0L, durationMillis), nanoTime.getAsLong(), embeddingUnavailableException, false);
@@ -230,10 +232,11 @@ public class EmbeddingModelKeepAlive implements HealthIndicator {
         return !snapshot.hasRecoveryDeadline() || (currentNanos - snapshot.nextRecoveryProbeNanos()) >= 0L;
     }
 
-    private static boolean isPreContactCooldownRejection(
-            EmbeddingServiceUnavailableException embeddingUnavailableException) {
-        return embeddingUnavailableException instanceof EmbeddingServiceTemporarilyUnavailableException temporaryFailure
-                && !temporaryFailure.providerContacted();
+    private static boolean affectsProviderHealth(EmbeddingServiceUnavailableException embeddingUnavailableException) {
+        if (embeddingUnavailableException instanceof EmbeddingServiceTemporarilyUnavailableException temporaryFailure) {
+            return temporaryFailure.providerContacted() && temporaryFailure.affectsProviderHealth();
+        }
+        return true;
     }
 
     private static String sanitizeForLog(String message) {
@@ -312,28 +315,43 @@ public class EmbeddingModelKeepAlive implements HealthIndicator {
         synchronized (stateLock) {
             EmbeddingProbeSnapshot previousProbe = latestProbe;
             boolean wasUnavailable = previousProbe.lifecycle() == EmbeddingProbeLifecycle.UNAVAILABLE;
-            consecutiveFailureCount = wasUnavailable ? previousProbe.consecutiveFailures() + 1 : 1;
-            int recoveryAttempt;
-            long nextRecoveryProbeNanos;
-            if (!wasUnavailable) {
-                recoveryAttempt = 1;
-                nextRecoveryProbeNanos = observedAtNanos + TimeUnit.MILLISECONDS.toNanos(MIN_RECOVERY_BACKOFF_MILLIS);
-            } else if (advanceRecoveryBackoff || !previousProbe.hasRecoveryDeadline()) {
-                recoveryAttempt = previousProbe.recoveryAttempt() + 1;
-                nextRecoveryProbeNanos =
-                        observedAtNanos + TimeUnit.MILLISECONDS.toNanos(recoveryBackoffMillis(recoveryAttempt));
+            consecutiveFailureCount = previousProbe.consecutiveFailures() + 1;
+            boolean shouldRemainHealthy = !advanceRecoveryBackoff
+                    && previousProbe.ready()
+                    && consecutiveFailureCount < REPEATED_PROBE_ALERT_COUNT;
+            if (shouldRemainHealthy) {
+                latestProbe = new EmbeddingProbeSnapshot(
+                        previousProbe.lifecycle(),
+                        probeDurationMillis,
+                        previousProbe.consecutiveSlowProbes(),
+                        consecutiveFailureCount,
+                        previousProbe.recoveryAttempt(),
+                        previousProbe.hasRecoveryDeadline(),
+                        previousProbe.nextRecoveryProbeNanos());
             } else {
-                recoveryAttempt = previousProbe.recoveryAttempt();
-                nextRecoveryProbeNanos = previousProbe.nextRecoveryProbeNanos();
+                int recoveryAttempt;
+                long nextRecoveryProbeNanos;
+                if (!wasUnavailable) {
+                    recoveryAttempt = 1;
+                    nextRecoveryProbeNanos =
+                            observedAtNanos + TimeUnit.MILLISECONDS.toNanos(MIN_RECOVERY_BACKOFF_MILLIS);
+                } else if (advanceRecoveryBackoff || !previousProbe.hasRecoveryDeadline()) {
+                    recoveryAttempt = previousProbe.recoveryAttempt() + 1;
+                    nextRecoveryProbeNanos =
+                            observedAtNanos + TimeUnit.MILLISECONDS.toNanos(recoveryBackoffMillis(recoveryAttempt));
+                } else {
+                    recoveryAttempt = previousProbe.recoveryAttempt();
+                    nextRecoveryProbeNanos = previousProbe.nextRecoveryProbeNanos();
+                }
+                latestProbe = new EmbeddingProbeSnapshot(
+                        EmbeddingProbeLifecycle.UNAVAILABLE,
+                        probeDurationMillis,
+                        0,
+                        consecutiveFailureCount,
+                        recoveryAttempt,
+                        true,
+                        nextRecoveryProbeNanos);
             }
-            latestProbe = new EmbeddingProbeSnapshot(
-                    EmbeddingProbeLifecycle.UNAVAILABLE,
-                    probeDurationMillis,
-                    0,
-                    consecutiveFailureCount,
-                    recoveryAttempt,
-                    true,
-                    nextRecoveryProbeNanos);
         }
         if (consecutiveFailureCount == 1) {
             log.atWarn()

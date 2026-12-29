@@ -25,6 +25,7 @@ import com.google.common.util.concurrent.Futures;
 import com.google.common.util.concurrent.SettableFuture;
 import com.williamcallahan.javachat.application.search.LexicalSparseVectorEncoder;
 import com.williamcallahan.javachat.config.AppProperties;
+import com.williamcallahan.javachat.config.CacheConfig;
 import com.williamcallahan.javachat.config.DocsSourceRegistry;
 import com.williamcallahan.javachat.config.QdrantGitHubCollectionDiscovery;
 import com.williamcallahan.javachat.support.logging.ExpectedLogEvents;
@@ -56,6 +57,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.document.Document;
+import org.springframework.cache.concurrent.ConcurrentMapCacheManager;
 
 /**
  * Verifies hybrid and sparse citation retrieval behavior at the direct Qdrant request boundary.
@@ -874,7 +876,8 @@ class HybridSearchServiceTest {
                         embeddingModelKeepAlive,
                         sparseEncoder,
                         new QdrantRetrievalConstraintBuilder()),
-                new QdrantCollectionScopeResolver(appProperties, Optional.empty()));
+                new QdrantCollectionScopeResolver(appProperties, Optional.empty()),
+                new ConcurrentMapCacheManager(CacheConfig.QUERY_EMBEDDING_CACHE));
     }
 
     private HybridSearchService buildSearchServiceWithGitHubDiscovery(
@@ -886,7 +889,8 @@ class HybridSearchServiceTest {
                         embeddingModelKeepAlive,
                         sparseEncoder,
                         new QdrantRetrievalConstraintBuilder()),
-                new QdrantCollectionScopeResolver(appProperties, Optional.of(gitHubCollectionDiscovery)));
+                new QdrantCollectionScopeResolver(appProperties, Optional.of(gitHubCollectionDiscovery)),
+                new ConcurrentMapCacheManager(CacheConfig.QUERY_EMBEDDING_CACHE));
     }
 
     private void stubPartialFailureQueryResponses(String queryText) {

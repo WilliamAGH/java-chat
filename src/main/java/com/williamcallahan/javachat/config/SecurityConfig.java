@@ -55,6 +55,7 @@ public class SecurityConfig {
     private static final String INFO_ENDPOINT = "/actuator/info";
     private static final String AUTHENTICATED_USER_ENDPOINT = "/api/me";
     private static final String KNOWLEDGE_BASE_ENDPOINT = "/api/knowledge/**";
+    private static final String RETRIEVAL_DIAGNOSTICS_ENDPOINT = "/api/chat/diagnostics/retrieval";
     private static final String CLERK_JWKS_URI_PROPERTY = "spring.security.oauth2.resourceserver.jwt.jwk-set-uri";
 
     /**
@@ -160,6 +161,8 @@ public class SecurityConfig {
                         .requestMatchers(AUTHENTICATED_USER_ENDPOINT)
                         .authenticated()
                         .requestMatchers(KNOWLEDGE_BASE_ENDPOINT)
+                        .authenticated()
+                        .requestMatchers(RETRIEVAL_DIAGNOSTICS_ENDPOINT)
                         .authenticated()
                         .requestMatchers("/api/**")
                         .permitAll()

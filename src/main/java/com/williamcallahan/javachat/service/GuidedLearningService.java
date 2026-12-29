@@ -1,5 +1,6 @@
 package com.williamcallahan.javachat.service;
 
+import com.williamcallahan.javachat.config.CacheConfig;
 import com.williamcallahan.javachat.config.DocsSourceRegistry;
 import com.williamcallahan.javachat.config.RetrievalAugmentationConfig;
 import com.williamcallahan.javachat.config.SystemPromptConfig;
@@ -18,6 +19,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Consumer;
 import org.slf4j.Logger;
@@ -25,6 +27,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.document.Document;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.cache.Cache;
+import org.springframework.cache.CacheManager;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
 
@@ -106,6 +110,7 @@ public class GuidedLearningService {
             + " comment, whitespace, or token. Do not synthesize, combine, or add a second code example unless the learner"
             + " explicitly asks for an alternative or comparison.";
     private final String jdkVersion;
+    private final Cache lessonEnrichmentCache;
 
     /**
      * Creates the guided learning orchestrator using retrieval and enrichment services plus the configured JDK version hint.
@@ -117,7 +122,8 @@ public class GuidedLearningService {
             ChatService chatService,
             SystemPromptConfig systemPromptConfig,
             MarkdownService markdownService,
-            @Value("${app.docs.jdk-version}") String jdkVersion) {
+            @Value("${app.docs.jdk-version}") String jdkVersion,
+            CacheManager cacheManager) {
         this.tocProvider = tocProvider;
         this.retrievalService = retrievalService;
         this.enrichmentService = enrichmentService;
@@ -125,6 +131,9 @@ public class GuidedLearningService {
         this.systemPromptConfig = systemPromptConfig;
         this.markdownService = markdownService;
         this.jdkVersion = jdkVersion;
+        CacheManager configuredCacheManager = Objects.requireNonNull(cacheManager, "cacheManager");
+        this.lessonEnrichmentCache = Objects.requireNonNull(
+                configuredCacheManager.getCache(CacheConfig.LESSON_ENRICHMENT_CACHE), "lessonEnrichmentCache");
     }
 
     /**
@@ -156,10 +165,18 @@ public class GuidedLearningService {
 
     /**
      * Builds enrichment markers for a lesson using retrieved snippets and the configured JDK version.
+     *
+     * <p>Checks the bounded lesson-enrichment cache by canonical slug before calling retrieval so
+     * repeat requests avoid embeddings, Qdrant search, reranking, and LLM enrichment.</p>
      */
     public Enrichment enrichmentForLesson(String slug) {
         logger.debug("GuidedLearningService.enrichmentForLesson called");
         GuidedLesson lesson = requireListedLesson(slug);
+        String cacheKey = jdkVersion + "\u0000" + lesson.getSlug();
+        Enrichment cachedEnrichment = lessonEnrichmentCache.get(cacheKey, Enrichment.class);
+        if (cachedEnrichment != null) {
+            return cachedEnrichment;
+        }
         String query = buildLessonQuery(lesson);
         List<Document> lessonContextDocuments = retrieveLessonContext(lesson, query);
         List<String> snippets = lessonContextDocuments.stream()
@@ -167,6 +184,7 @@ public class GuidedLearningService {
                 .limit(MAX_ENRICHMENT_SNIPPETS)
                 .toList();
         Enrichment enrichment = enrichmentService.enrich(query, jdkVersion, snippets);
+        lessonEnrichmentCache.put(cacheKey, enrichment);
         logger.debug(
                 "GuidedLearningService returning enrichment with hints: {}, reminders: {}, background: {}",
                 enrichment.getHints().size(),
