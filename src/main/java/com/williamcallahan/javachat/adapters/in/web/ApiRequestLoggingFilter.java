@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.slf4j.event.Level;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -19,14 +20,23 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-/** Correlates API requests, including security rejections and asynchronous streaming completion. */
+/**
+ * Correlates API requests, including security rejections and asynchronous streaming completion.
+ *
+ * <p>Runs directly inside {@code ServerHttpObservationFilter} ({@code HIGHEST_PRECEDENCE + 1}) so
+ * trace and span IDs are present in MDC while remaining well ahead of Spring Security filters.
+ */
 @Component
-@Order(Ordered.HIGHEST_PRECEDENCE)
+@Order(Ordered.HIGHEST_PRECEDENCE + 2)
 public final class ApiRequestLoggingFilter extends OncePerRequestFilter {
     private static final Logger log = LoggerFactory.getLogger(ApiRequestLoggingFilter.class);
     private static final String REQUEST_STARTED_ATTRIBUTE = ApiRequestLoggingFilter.class.getName() + ".started";
     private static final String REQUEST_COMPLETED_ATTRIBUTE = ApiRequestLoggingFilter.class.getName() + ".completed";
     private static final String ERROR_PENDING_ATTRIBUTE = ApiRequestLoggingFilter.class.getName() + ".errorPending";
+    private static final String TRACE_ID_ATTRIBUTE = ApiRequestLoggingFilter.class.getName() + ".traceId";
+    private static final String SPAN_ID_ATTRIBUTE = ApiRequestLoggingFilter.class.getName() + ".spanId";
+    private static final String TRACE_ID_MDC_KEY = "traceId";
+    private static final String SPAN_ID_MDC_KEY = "spanId";
     private static final String REQUEST_ID_HEADER = "X-Request-ID";
     private static final int MAX_REQUEST_LOG_FIELD_LENGTH = 256;
 
@@ -48,7 +58,7 @@ public final class ApiRequestLoggingFilter extends OncePerRequestFilter {
         return false;
     }
 
-    /** Issues a browser-visible ID before security can reject a request. */
+    /** Issues a browser-visible ID before security can reject a request and logs one completion record. */
     @Override
     protected void doFilterInternal(
             HttpServletRequest apiRequest, HttpServletResponse apiResponse, FilterChain apiFilterChain)
@@ -59,40 +69,84 @@ public final class ApiRequestLoggingFilter extends OncePerRequestFilter {
         if (apiRequest.getAttribute(REQUEST_STARTED_ATTRIBUTE) == null) {
             apiRequest.setAttribute(REQUEST_STARTED_ATTRIBUTE, System.nanoTime());
             apiResponse.setHeader(REQUEST_ID_HEADER, requestId);
-            log.atInfo()
-                    .setMessage("API request started")
-                    .addKeyValue("event", "api_request_started")
-                    .addKeyValue("requestId", requestId)
-                    .addKeyValue(
-                            "method",
-                            StructuredLogValue.bounded(apiRequest.getMethod(), MAX_REQUEST_LOG_FIELD_LENGTH)
-                                    .text())
-                    .addKeyValue("path", requestPath)
-                    .log();
         }
+        captureTraceContextAttributes(apiRequest);
         boolean errorDispatch = apiRequest.getDispatcherType() == DispatcherType.ERROR;
-        apiFilterChain.doFilter(apiRequest, new ErrorDispatchResponse(apiRequest, apiResponse));
-        // sendError returns before the container renders its error page, including security denials.
-        // Spring MVC performs a final ASYNC dispatch after an SSE emitter completes or fails.
-        if (!apiRequest.isAsyncStarted()
-                && (errorDispatch || apiRequest.getAttribute(ERROR_PENDING_ATTRIBUTE) == null)
-                && apiRequest.getAttribute(REQUEST_COMPLETED_ATTRIBUTE) == null) {
-            apiRequest.setAttribute(REQUEST_COMPLETED_ATTRIBUTE, Boolean.TRUE);
-            long startedNanos = (Long) apiRequest.getAttribute(REQUEST_STARTED_ATTRIBUTE);
-            log.atLevel(apiResponse.getStatus() >= HttpStatus.BAD_REQUEST.value() ? Level.WARN : Level.INFO)
-                    .setMessage("API request completed")
-                    .addKeyValue("event", "api_request_completed")
-                    .addKeyValue("requestId", requestId)
-                    .addKeyValue("method", apiRequest.getMethod())
-                    .addKeyValue("path", requestPath)
-                    .addKeyValue("status", apiResponse.getStatus())
-                    .addKeyValue("durationMs", TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos))
-                    .addKeyValue(
-                            "retryAfter",
-                            StructuredLogValue.bounded(
-                                            apiResponse.getHeader("Retry-After"), MAX_REQUEST_LOG_FIELD_LENGTH)
-                                    .text())
-                    .log();
+        // ServerHttpObservationFilter skips ERROR dispatches, so restore the captured trace context
+        // while keeping normal REQUEST/ASYNC dispatches owned by Micrometer's observation scope.
+        String previousTraceId =
+                errorDispatch ? restoreMdcIfMissing(apiRequest, TRACE_ID_MDC_KEY, TRACE_ID_ATTRIBUTE) : null;
+        String previousSpanId =
+                errorDispatch ? restoreMdcIfMissing(apiRequest, SPAN_ID_MDC_KEY, SPAN_ID_ATTRIBUTE) : null;
+        try {
+            apiFilterChain.doFilter(apiRequest, new ErrorDispatchResponse(apiRequest, apiResponse));
+            // sendError returns before the container renders its error page, including security denials.
+            // Spring MVC performs a final ASYNC dispatch after an SSE emitter completes or fails.
+            if (!apiRequest.isAsyncStarted()
+                    && (errorDispatch || apiRequest.getAttribute(ERROR_PENDING_ATTRIBUTE) == null)
+                    && apiRequest.getAttribute(REQUEST_COMPLETED_ATTRIBUTE) == null) {
+                apiRequest.setAttribute(REQUEST_COMPLETED_ATTRIBUTE, Boolean.TRUE);
+                long startedNanos = (Long) apiRequest.getAttribute(REQUEST_STARTED_ATTRIBUTE);
+                log.atLevel(apiResponse.getStatus() >= HttpStatus.BAD_REQUEST.value() ? Level.WARN : Level.INFO)
+                        .setMessage("API request completed")
+                        .addKeyValue("event", "api_request_completed")
+                        .addKeyValue("requestId", requestId)
+                        .addKeyValue(
+                                "method",
+                                StructuredLogValue.bounded(apiRequest.getMethod(), MAX_REQUEST_LOG_FIELD_LENGTH)
+                                        .text())
+                        .addKeyValue("path", requestPath)
+                        .addKeyValue("status", apiResponse.getStatus())
+                        .addKeyValue("durationMs", TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos))
+                        .addKeyValue(
+                                "retryAfter",
+                                StructuredLogValue.bounded(
+                                                apiResponse.getHeader("Retry-After"), MAX_REQUEST_LOG_FIELD_LENGTH)
+                                        .text())
+                        .log();
+            }
+        } finally {
+            if (errorDispatch) {
+                restorePreviousMdcValue(TRACE_ID_MDC_KEY, previousTraceId);
+                restorePreviousMdcValue(SPAN_ID_MDC_KEY, previousSpanId);
+            }
+        }
+    }
+
+    private static void captureTraceContextAttributes(HttpServletRequest apiRequest) {
+        captureMdcAttribute(apiRequest, TRACE_ID_MDC_KEY, TRACE_ID_ATTRIBUTE);
+        captureMdcAttribute(apiRequest, SPAN_ID_MDC_KEY, SPAN_ID_ATTRIBUTE);
+    }
+
+    private static void captureMdcAttribute(HttpServletRequest apiRequest, String mdcKey, String attributeName) {
+        String currentValue = MDC.get(mdcKey);
+        if (currentValue != null && !currentValue.isBlank() && apiRequest.getAttribute(attributeName) == null) {
+            apiRequest.setAttribute(attributeName, currentValue);
+        }
+    }
+
+    /** Restores a captured MDC entry when absent and returns a sentinel when the caller must remove it. */
+    private static String restoreMdcIfMissing(HttpServletRequest apiRequest, String mdcKey, String attributeName) {
+        String currentValue = MDC.get(mdcKey);
+        if (currentValue != null && !currentValue.isBlank()) {
+            return null;
+        }
+        Object savedValue = apiRequest.getAttribute(attributeName);
+        if (savedValue instanceof String savedTraceValue && !savedTraceValue.isBlank()) {
+            MDC.put(mdcKey, savedTraceValue);
+            return currentValue == null ? "" : currentValue;
+        }
+        return null;
+    }
+
+    private static void restorePreviousMdcValue(String mdcKey, String previousValue) {
+        if (previousValue == null) {
+            return;
+        }
+        if (previousValue.isEmpty()) {
+            MDC.remove(mdcKey);
+        } else {
+            MDC.put(mdcKey, previousValue);
         }
     }
 
