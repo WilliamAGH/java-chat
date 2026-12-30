@@ -1,29 +1,40 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <configuration>
-    <!-- Plain console output keeps container log levels machine-detectable. -->
+    <!-- Keep the leading timestamp/thread/level prefix until infra Wave 2A updates java-chat-error-log
+         (currently ^[0-9:.]+[[:space:]]+[[][^]]+[]][[:space:]]+(ERROR|FATAL)[[:space:]]+) to accept JSON.
+         Once updated, switch to Spring Boot's structured-console-appender.xml (ecs/logstash). -->
     <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
         <encoder>
-            <pattern>%d{HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg %kvp%n</pattern>
+            <pattern>%d{HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg %kvp%replace(%X{traceId}){'(.+)', ' trace_id=$1'}%replace(%X{spanId}){'(.+)', ' span_id=$1'}%n</pattern>
         </encoder>
     </appender>
 
-    <!-- File appender for pipeline logs -->
-    <appender name="PIPELINE_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
-        <file>logs/pipeline.log</file>
-        <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
-            <fileNamePattern>logs/pipeline-%d{yyyy-MM-dd}.log</fileNamePattern>
-            <maxHistory>7</maxHistory>
-        </rollingPolicy>
-        <encoder>
-            <pattern>%d{ISO8601} [%thread] %-5level %logger - %msg %kvp%n</pattern>
-        </encoder>
-    </appender>
+    <!-- Local-only rolling file appender; ephemeral containers (prod/dev/ci) already ship PIPELINE lines via CONSOLE stdout.
+         Keep <logger name="PIPELINE"> inside top-level <springProfile> blocks to avoid Spring Boot 4's
+         SpringProfileIfNestedWithinSecondPhaseElementSanityChecker warning. -->
+    <springProfile name="local">
+        <appender name="PIPELINE_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+            <file>logs/pipeline.log</file>
+            <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
+                <fileNamePattern>logs/pipeline-%d{yyyy-MM-dd}.log</fileNamePattern>
+                <maxHistory>7</maxHistory>
+            </rollingPolicy>
+            <encoder>
+                <pattern>%d{ISO8601} [%thread] %-5level %logger - %msg %kvp%replace(%X{traceId}){'(.+)', ' trace_id=$1'}%replace(%X{spanId}){'(.+)', ' span_id=$1'}%n</pattern>
+            </encoder>
+        </appender>
+        <logger name="PIPELINE" level="INFO" additivity="false">
+            <appender-ref ref="CONSOLE"/>
+            <appender-ref ref="PIPELINE_FILE"/>
+        </logger>
+    </springProfile>
 
-    <!-- Pipeline logger configuration (no async to avoid shutdown races) -->
-    <logger name="PIPELINE" level="INFO" additivity="false">
-        <appender-ref ref="CONSOLE"/>
-        <appender-ref ref="PIPELINE_FILE"/>
-    </logger>
+    <!-- Pipeline logger configuration for non-local profiles (no async to avoid shutdown races). -->
+    <springProfile name="!local">
+        <logger name="PIPELINE" level="INFO" additivity="false">
+            <appender-ref ref="CONSOLE"/>
+        </logger>
+    </springProfile>
 
     <!-- Application loggers -->
     <logger name="com.williamcallahan.javachat" level="INFO"/>

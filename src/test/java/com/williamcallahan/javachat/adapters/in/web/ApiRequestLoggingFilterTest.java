@@ -2,6 +2,7 @@ package com.williamcallahan.javachat.adapters.in.web;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -20,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
@@ -157,9 +159,129 @@ class ApiRequestLoggingFilterTest {
             assertFalse(apiRequest.isAsyncStarted());
             assertEquals(1, completedRequests(capturedLogs).size());
             assertEquals(Level.INFO, completedRequests(capturedLogs).getFirst().getLevel());
+            assertEquals(1, capturedLogs.events().size());
             assertTrue(completedRequests(capturedLogs).getFirst().getKeyValuePairs().stream()
                     .anyMatch(logField -> "status".equals(logField.key)
                             && Integer.valueOf(204).equals(logField.value)));
+        }
+    }
+
+    @Test
+    void preservesCapturedTraceContextAcrossErrorDispatchAndClearsMdc() throws ServletException, IOException {
+        ApiRequestLoggingFilter requestLogging = new ApiRequestLoggingFilter();
+        MockHttpServletRequest apiRequest = new MockHttpServletRequest("GET", "/api/chat/citations");
+        MockHttpServletResponse apiResponse = new MockHttpServletResponse();
+        String expectedTraceId = "4bf92f3577b34da6a3ce929d0e0e4736";
+        String expectedSpanId = "00f067aa0ba902b7";
+        try (ExpectedLogEvents capturedLogs =
+                ExpectedLogEvents.capture((Logger) LoggerFactory.getLogger(ApiRequestLoggingFilter.class))) {
+            MDC.put("traceId", expectedTraceId);
+            MDC.put("spanId", expectedSpanId);
+            try {
+                assertThrows(
+                        ServletException.class,
+                        () -> requestLogging.doFilter(apiRequest, apiResponse, (servletRequest, servletResponse) -> {
+                            throw new ServletException("Upstream failed");
+                        }));
+            } finally {
+                MDC.remove("traceId");
+                MDC.remove("spanId");
+            }
+            assertNull(MDC.get("traceId"));
+            assertNull(MDC.get("spanId"));
+            assertTrue(capturedLogs.events().isEmpty());
+
+            apiRequest.setDispatcherType(DispatcherType.ERROR);
+            apiRequest.setAttribute(RequestDispatcher.ERROR_REQUEST_URI, "/api/chat/citations");
+            apiRequest.setRequestURI("/error");
+            apiResponse.setStatus(500);
+            requestLogging.doFilter(apiRequest, apiResponse, (servletRequest, servletResponse) -> {
+                assertEquals(expectedTraceId, MDC.get("traceId"));
+                assertEquals(expectedSpanId, MDC.get("spanId"));
+            });
+            assertNull(MDC.get("traceId"));
+            assertNull(MDC.get("spanId"));
+
+            assertEquals(1, capturedLogs.events().size());
+            ILoggingEvent completion = completedRequests(capturedLogs).getFirst();
+            assertEquals(expectedTraceId, completion.getMDCPropertyMap().get("traceId"));
+            assertEquals(expectedSpanId, completion.getMDCPropertyMap().get("spanId"));
+        }
+    }
+
+    @Test
+    void doesNotLatchUnrelatedMdcOnErrorDispatchAndPreservesEmptyMdcValues() throws ServletException, IOException {
+        ApiRequestLoggingFilter requestLogging = new ApiRequestLoggingFilter();
+        MockHttpServletRequest apiRequest = new MockHttpServletRequest("GET", "/api/chat/citations");
+        MockHttpServletResponse apiResponse = new MockHttpServletResponse();
+        String expectedTraceId = "4bf92f3577b34da6a3ce929d0e0e4736";
+        String expectedSpanId = "00f067aa0ba902b7";
+        try (ExpectedLogEvents capturedLogs =
+                ExpectedLogEvents.capture((Logger) LoggerFactory.getLogger(ApiRequestLoggingFilter.class))) {
+            // Initial dispatch carries valid trace context; simulate empty-string MDC on the error dispatch.
+            MDC.put("traceId", expectedTraceId);
+            MDC.put("spanId", expectedSpanId);
+            try {
+                assertThrows(
+                        ServletException.class,
+                        () -> requestLogging.doFilter(apiRequest, apiResponse, (servletRequest, servletResponse) -> {
+                            throw new ServletException("Upstream failed");
+                        }));
+            } finally {
+                MDC.remove("traceId");
+                MDC.remove("spanId");
+            }
+
+            apiRequest.setDispatcherType(DispatcherType.ERROR);
+            apiRequest.setAttribute(RequestDispatcher.ERROR_REQUEST_URI, "/api/chat/citations");
+            apiRequest.setRequestURI("/error");
+            apiResponse.setStatus(500);
+            MDC.put("traceId", "");
+            MDC.put("spanId", "");
+            try {
+                requestLogging.doFilter(apiRequest, apiResponse, (servletRequest, servletResponse) -> {
+                    assertEquals(expectedTraceId, MDC.get("traceId"));
+                    assertEquals(expectedSpanId, MDC.get("spanId"));
+                });
+                assertEquals("", MDC.get("traceId"));
+                assertEquals("", MDC.get("spanId"));
+            } finally {
+                MDC.remove("traceId");
+                MDC.remove("spanId");
+            }
+
+            // A fresh ERROR dispatch with no prior captured attributes must not latch unrelated thread MDC.
+            MockHttpServletRequest orphanErrorRequest = new MockHttpServletRequest("GET", "/error");
+            orphanErrorRequest.setDispatcherType(DispatcherType.ERROR);
+            orphanErrorRequest.setAttribute(RequestDispatcher.ERROR_REQUEST_URI, "/api/chat/citations");
+            orphanErrorRequest.setAttribute(ApiRequestLoggingFilter.class.getName() + ".started", System.nanoTime());
+            MockHttpServletResponse orphanErrorResponse = new MockHttpServletResponse();
+            orphanErrorResponse.setStatus(500);
+            MDC.put("traceId", "unrelated-trace-id");
+            try {
+                requestLogging.doFilter(
+                        orphanErrorRequest, orphanErrorResponse, (servletRequest, servletResponse) -> {});
+                assertNull(orphanErrorRequest.getAttribute(ApiRequestLoggingFilter.class.getName() + ".traceId"));
+            } finally {
+                MDC.remove("traceId");
+            }
+            assertEquals(2, capturedLogs.events().size());
+        }
+    }
+
+    @Test
+    void sanitizesHttpMethodInCompletionRecord() throws ServletException, IOException {
+        ApiRequestLoggingFilter requestLogging = new ApiRequestLoggingFilter();
+        MockHttpServletRequest apiRequest = new MockHttpServletRequest("GET\r\nFAKE", "/api/chat/citations");
+        MockHttpServletResponse apiResponse = new MockHttpServletResponse();
+        try (ExpectedLogEvents capturedLogs =
+                ExpectedLogEvents.capture((Logger) LoggerFactory.getLogger(ApiRequestLoggingFilter.class))) {
+            requestLogging.doFilter(apiRequest, apiResponse, (servletRequest, servletResponse) -> ((HttpServletResponse)
+                            servletResponse)
+                    .setStatus(200));
+            assertEquals(1, capturedLogs.events().size());
+            assertTrue(completedRequests(capturedLogs).getFirst().getKeyValuePairs().stream()
+                    .anyMatch(logField -> "method".equals(logField.key) && "GET??FAKE".equals(logField.value)));
         }
     }
 

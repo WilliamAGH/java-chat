@@ -131,6 +131,8 @@ ENTRYPOINT ["/app/scripts/process_all_to_qdrant.sh", "--app-jar=/app/build/app.j
 # RUNTIME STAGE
 # ================================
 FROM ${BASE_REGISTRY}/bellsoft/liberica-openjre-debian:25.0.3-11 AS runtime
+# Keep split while stdout is still scraped for plain-text logs and alerts (java-chat-error-log).
+# Change to otlp only after log shipping and alerts move off stdout scraping.
 LABEL io.iocloudhost.logs.owner=split
 
 # 1. System packages (never changes) - FIRST for maximum cache reuse

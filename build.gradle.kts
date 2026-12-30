@@ -60,6 +60,16 @@ dependencies {
     // SMTP delivery for the self-hosted contact form (kept out of the web bundle: not a web concern)
     implementation(libs.spring.boot.starter.mail)
     runtimeOnly(libs.micrometer.registry.prometheus)
+    // OpenTelemetry tracing (W3C traceparent propagation + MDC traceId/spanId); OTLP span export activates only when an endpoint is configured.
+    // Intentionally excludes micrometer-registry-otlp so Prometheus remains the sole metrics exporter in the 512MB container budget.
+    implementation(libs.spring.boot.micrometer.tracing.opentelemetry)
+    runtimeOnly(libs.micrometer.tracing.bridge.otel)
+    runtimeOnly(libs.opentelemetry.exporter.otlp) {
+        // Use the JDK HttpClient sender for HTTP/protobuf OTLP export so OpenTelemetry does not force
+        // openai-java-client-okhttp onto OkHttp 5.x (major bump from 4.12.0).
+        exclude(group = "io.opentelemetry", module = "opentelemetry-exporter-sender-okhttp")
+    }
+    runtimeOnly(libs.opentelemetry.exporter.sender.jdk)
 
     // Spring AI
     implementation(libs.bundles.spring.ai)

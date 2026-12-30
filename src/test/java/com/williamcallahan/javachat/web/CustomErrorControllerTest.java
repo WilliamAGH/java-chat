@@ -25,10 +25,12 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
 import java.util.List;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -46,6 +48,8 @@ import org.springframework.test.web.servlet.MockMvc;
 class CustomErrorControllerTest {
 
     private static final String CONSOLE_APPENDER_NAME = "CONSOLE";
+    private static final Pattern ERROR_LOG_ALERT_PATTERN =
+            Pattern.compile("^[0-9:.]+\\s+\\[[^\\]]+\\]\\s+(ERROR|FATAL)\\s+");
     private static final String LONG_REQUEST_URI_CHARACTER = "a";
     private static final int LONG_REQUEST_URI_CHARACTER_COUNT = 1_024;
     private static final String LONG_REQUEST_URI_PREFIX = "/api/";
@@ -120,6 +124,31 @@ class CustomErrorControllerTest {
         assertTrue(renderedRequestFailure.contains("host=localhost"));
         assertTrue(renderedRequestFailure.contains("userAgent=unknown"));
         assertFalse(renderedRequestFailure.contains("status=\""));
+        assertFalse(renderedRequestFailure.contains("trace_id="));
+        assertFalse(renderedRequestFailure.contains("span_id="));
+    }
+
+    @Test
+    void renders_trace_context_after_error_log_alert_prefix() throws Exception {
+        String traceId = "4bf92f3577b34da6a3ce929d0e0e4736";
+        String spanId = "00f067aa0ba902b7";
+        MDC.put("traceId", traceId);
+        MDC.put("spanId", spanId);
+        try {
+            mockMvc.perform(errorRequest(HttpStatus.INTERNAL_SERVER_ERROR, "/chat"))
+                    .andExpect(status().isInternalServerError());
+        } finally {
+            MDC.remove("traceId");
+            MDC.remove("spanId");
+        }
+
+        String renderedErrorLine = consolePatternEncoder().getLayout().doLayout(onlyLogEvent());
+        assertTrue(ERROR_LOG_ALERT_PATTERN.matcher(renderedErrorLine).find());
+        assertTrue(renderedErrorLine.contains(" trace_id=" + traceId + " span_id=" + spanId));
+        assertTrue(controllerLogger.getLoggerContext().getStatusManager().getCopyOfStatusList().stream()
+                .noneMatch(statusEntry -> String.valueOf(statusEntry.getOrigin())
+                                .contains("SpringProfileIfNestedWithinSecondPhaseElementSanityChecker")
+                        || String.valueOf(statusEntry.getMessage()).contains("elements cannot be nested")));
     }
 
     @Test
