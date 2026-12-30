@@ -17,7 +17,14 @@ public final class ExpectedLogEvents implements AutoCloseable {
     private final Level originalLoggerLevel;
     private final boolean originalLoggerAdditivity;
     private final List<Appender<ILoggingEvent>> originalDirectAppenders;
-    private final ListAppender<ILoggingEvent> expectedLogAppender = new ListAppender<>();
+    private final ListAppender<ILoggingEvent> expectedLogAppender = new ListAppender<>() {
+        @Override
+        protected void append(ILoggingEvent loggingEvent) {
+            // Snapshot MDC and message state before scoped trace/MDC cleanup exits.
+            loggingEvent.prepareForDeferredProcessing();
+            super.append(loggingEvent);
+        }
+    };
     private boolean closed;
 
     private ExpectedLogEvents(Logger logger) {
