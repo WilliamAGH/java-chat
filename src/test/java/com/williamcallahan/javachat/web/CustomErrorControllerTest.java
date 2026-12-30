@@ -146,9 +146,9 @@ class CustomErrorControllerTest {
         assertTrue(ERROR_LOG_ALERT_PATTERN.matcher(renderedErrorLine).find());
         assertTrue(renderedErrorLine.contains(" trace_id=" + traceId + " span_id=" + spanId));
         assertTrue(controllerLogger.getLoggerContext().getStatusManager().getCopyOfStatusList().stream()
-                .noneMatch(statusEntry -> statusEntry
-                        .getMessage()
-                        .contains("SpringProfileIfNestedWithinSecondPhaseElementSanityChecker")));
+                .noneMatch(statusEntry -> String.valueOf(statusEntry.getOrigin())
+                                .contains("SpringProfileIfNestedWithinSecondPhaseElementSanityChecker")
+                        || String.valueOf(statusEntry.getMessage()).contains("elements cannot be nested")));
     }
 
     @Test
