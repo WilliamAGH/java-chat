@@ -9,7 +9,9 @@
         </encoder>
     </appender>
 
-    <!-- Local-only rolling file appender; ephemeral containers (prod/dev/ci) already ship PIPELINE lines via CONSOLE stdout. -->
+    <!-- Local-only rolling file appender; ephemeral containers (prod/dev/ci) already ship PIPELINE lines via CONSOLE stdout.
+         Keep <logger name="PIPELINE"> inside top-level <springProfile> blocks to avoid Spring Boot 4's
+         SpringProfileIfNestedWithinSecondPhaseElementSanityChecker warning. -->
     <springProfile name="local">
         <appender name="PIPELINE_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
             <file>logs/pipeline.log</file>
@@ -21,15 +23,18 @@
                 <pattern>%d{ISO8601} [%thread] %-5level %logger - %msg %kvp%replace(%X{traceId}){'(.+)', ' trace_id=$1'}%replace(%X{spanId}){'(.+)', ' span_id=$1'}%n</pattern>
             </encoder>
         </appender>
+        <logger name="PIPELINE" level="INFO" additivity="false">
+            <appender-ref ref="CONSOLE"/>
+            <appender-ref ref="PIPELINE_FILE"/>
+        </logger>
     </springProfile>
 
-    <!-- Pipeline logger configuration (no async to avoid shutdown races) -->
-    <logger name="PIPELINE" level="INFO" additivity="false">
-        <appender-ref ref="CONSOLE"/>
-        <springProfile name="local">
-            <appender-ref ref="PIPELINE_FILE"/>
-        </springProfile>
-    </logger>
+    <!-- Pipeline logger configuration for non-local profiles (no async to avoid shutdown races). -->
+    <springProfile name="!local">
+        <logger name="PIPELINE" level="INFO" additivity="false">
+            <appender-ref ref="CONSOLE"/>
+        </logger>
+    </springProfile>
 
     <!-- Application loggers -->
     <logger name="com.williamcallahan.javachat" level="INFO"/>

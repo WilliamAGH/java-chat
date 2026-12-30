@@ -70,15 +70,25 @@ public final class ApiRequestLoggingFilter extends OncePerRequestFilter {
             apiRequest.setAttribute(REQUEST_STARTED_ATTRIBUTE, System.nanoTime());
             apiResponse.setHeader(REQUEST_ID_HEADER, requestId);
         }
-        captureTraceContextAttributes(apiRequest);
         boolean errorDispatch = apiRequest.getDispatcherType() == DispatcherType.ERROR;
+        if (!errorDispatch) {
+            captureTraceContextAttributes(apiRequest);
+        }
         // ServerHttpObservationFilter skips ERROR dispatches, so restore the captured trace context
         // while keeping normal REQUEST/ASYNC dispatches owned by Micrometer's observation scope.
-        String previousTraceId =
-                errorDispatch ? restoreMdcIfMissing(apiRequest, TRACE_ID_MDC_KEY, TRACE_ID_ATTRIBUTE) : null;
-        String previousSpanId =
-                errorDispatch ? restoreMdcIfMissing(apiRequest, SPAN_ID_MDC_KEY, SPAN_ID_ATTRIBUTE) : null;
+        boolean traceIdOverridden = false;
+        boolean spanIdOverridden = false;
+        String previousTraceId = null;
+        String previousSpanId = null;
         try {
+            if (errorDispatch) {
+                previousTraceId = MDC.get(TRACE_ID_MDC_KEY);
+                traceIdOverridden =
+                        applySavedMdcIfMissing(apiRequest, TRACE_ID_MDC_KEY, TRACE_ID_ATTRIBUTE, previousTraceId);
+                previousSpanId = MDC.get(SPAN_ID_MDC_KEY);
+                spanIdOverridden =
+                        applySavedMdcIfMissing(apiRequest, SPAN_ID_MDC_KEY, SPAN_ID_ATTRIBUTE, previousSpanId);
+            }
             apiFilterChain.doFilter(apiRequest, new ErrorDispatchResponse(apiRequest, apiResponse));
             // sendError returns before the container renders its error page, including security denials.
             // Spring MVC performs a final ASYNC dispatch after an SSE emitter completes or fails.
@@ -106,9 +116,11 @@ public final class ApiRequestLoggingFilter extends OncePerRequestFilter {
                         .log();
             }
         } finally {
-            if (errorDispatch) {
-                restorePreviousMdcValue(TRACE_ID_MDC_KEY, previousTraceId);
-                restorePreviousMdcValue(SPAN_ID_MDC_KEY, previousSpanId);
+            if (traceIdOverridden) {
+                restoreMdcEntry(TRACE_ID_MDC_KEY, previousTraceId);
+            }
+            if (spanIdOverridden) {
+                restoreMdcEntry(SPAN_ID_MDC_KEY, previousSpanId);
             }
         }
     }
@@ -125,25 +137,21 @@ public final class ApiRequestLoggingFilter extends OncePerRequestFilter {
         }
     }
 
-    /** Restores a captured MDC entry when absent and returns a sentinel when the caller must remove it. */
-    private static String restoreMdcIfMissing(HttpServletRequest apiRequest, String mdcKey, String attributeName) {
-        String currentValue = MDC.get(mdcKey);
+    private static boolean applySavedMdcIfMissing(
+            HttpServletRequest apiRequest, String mdcKey, String attributeName, String currentValue) {
         if (currentValue != null && !currentValue.isBlank()) {
-            return null;
+            return false;
         }
         Object savedValue = apiRequest.getAttribute(attributeName);
         if (savedValue instanceof String savedTraceValue && !savedTraceValue.isBlank()) {
             MDC.put(mdcKey, savedTraceValue);
-            return currentValue == null ? "" : currentValue;
+            return true;
         }
-        return null;
+        return false;
     }
 
-    private static void restorePreviousMdcValue(String mdcKey, String previousValue) {
+    private static void restoreMdcEntry(String mdcKey, String previousValue) {
         if (previousValue == null) {
-            return;
-        }
-        if (previousValue.isEmpty()) {
             MDC.remove(mdcKey);
         } else {
             MDC.put(mdcKey, previousValue);

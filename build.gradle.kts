@@ -64,7 +64,12 @@ dependencies {
     // Intentionally excludes micrometer-registry-otlp so Prometheus remains the sole metrics exporter in the 512MB container budget.
     implementation(libs.spring.boot.micrometer.tracing.opentelemetry)
     runtimeOnly(libs.micrometer.tracing.bridge.otel)
-    runtimeOnly(libs.opentelemetry.exporter.otlp)
+    runtimeOnly(libs.opentelemetry.exporter.otlp) {
+        // Use the JDK HttpClient sender for HTTP/protobuf OTLP export so OpenTelemetry does not force
+        // openai-java-client-okhttp onto OkHttp 5.x (major bump from 4.12.0).
+        exclude(group = "io.opentelemetry", module = "opentelemetry-exporter-sender-okhttp")
+    }
+    runtimeOnly(libs.opentelemetry.exporter.sender.jdk)
 
     // Spring AI
     implementation(libs.bundles.spring.ai)
