@@ -186,7 +186,10 @@ public final class OpenAiProviderRoutingService {
      * @return true when the failure appears transient and retryable
      */
     public boolean isRecoverableStreamingFailure(Throwable throwable) {
-        if (throwable == null || isCallerCancellation(throwable) || containsPermanentProviderFailure(throwable)) {
+        if (throwable == null
+                || isCallerCancellation(throwable)
+                || containsPermanentProviderFailure(throwable)
+                || containsRetryForbiddenResponse(throwable)) {
             return false;
         }
         Set<Throwable> visitedFailures = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -243,6 +246,19 @@ public final class OpenAiProviderRoutingService {
         }
         log.warn("Configured provider admission denied (providerId={})", CONFIGURED_PROVIDER.ordinal());
         throw new ConfiguredProviderTemporarilyUnavailableException(CONFIGURED_PROVIDER);
+    }
+
+    private boolean containsRetryForbiddenResponse(Throwable throwable) {
+        Set<Throwable> visitedFailures = Collections.newSetFromMap(new IdentityHashMap<>());
+        Throwable failureCandidate = throwable;
+        while (failureCandidate != null && visitedFailures.add(failureCandidate)) {
+            if (failureCandidate instanceof OpenAIServiceException serviceException
+                    && LlmGatewayTier.forbidsRetry(serviceException.headers())) {
+                return true;
+            }
+            failureCandidate = failureCandidate.getCause();
+        }
+        return false;
     }
 
     private boolean containsPermanentProviderFailure(Throwable throwable) {

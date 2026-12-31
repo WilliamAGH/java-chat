@@ -18,6 +18,7 @@ import com.williamcallahan.javachat.domain.prompt.ConversationTurnSegment;
 import com.williamcallahan.javachat.domain.prompt.StructuredPrompt;
 import com.williamcallahan.javachat.support.AsciiTextNormalizer;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -46,6 +47,7 @@ public final class OpenAiRequestFactory {
     private static final String SUPPORTED_REASONING_EFFORT_DESCRIPTION = "none, minimal, low, medium, high, xhigh, max";
 
     private static final int CHAT_INPUT_TOKEN_BUDGET = 100_000;
+    private static final int AFFINITY_KEY_MIN_PREFIX_TOKENS = 1_024;
 
     /** Truncation notice for requests exceeding the application-owned prompt limit. */
     private static final String TRUNCATION_NOTICE_GENERIC = "[Context truncated due to model input limit]\n\n";
@@ -103,11 +105,16 @@ public final class OpenAiRequestFactory {
         }
 
         List<ResponseInputItem> responseInputItems = buildResponseInputItems(truncatedPrompt);
-        ResponseCreateParams responseParams = buildResponseParams(responseInputItems, temperature, modelId).toBuilder()
-                .instructions(truncatedPrompt.prompt().system().content())
-                .promptCacheKey(promptCacheKey(
-                        purpose, truncatedPrompt.prompt().system().content()))
-                .build();
+        String systemInstructions = truncatedPrompt.prompt().system().content();
+        String cacheKey = promptCacheKey(purpose, systemInstructions);
+        ResponseCreateParams.Builder responseParamsBuilder =
+                buildResponseParams(responseInputItems, temperature, modelId).toBuilder()
+                        .instructions(systemInstructions)
+                        .promptCacheKey(cacheKey);
+        if (qualifiesForPrefixAffinity(systemInstructions)) {
+            responseParamsBuilder.putAdditionalHeader(LlmGatewayTier.REQUEST_AFFINITY_KEY_HEADER, cacheKey);
+        }
+        ResponseCreateParams responseParams = responseParamsBuilder.build();
         return new OpenAiPreparedRequest(responseParams, modelId, truncatedPrompt.prompt());
     }
 
@@ -265,10 +272,80 @@ public final class OpenAiRequestFactory {
         return builder.build();
     }
 
+    /**
+     * Attaches gateway workload attribution, cache/affinity keys, and caller budget headers to a request.
+     *
+     * @param baseParameters base OpenAI Responses API parameters
+     * @param tier gateway request tier owning the workload label
+     * @param purpose operation purpose for workload attribution and cache key derivation
+     * @param stableInstructions reusable instruction prefix (blank omits cache and affinity keys)
+     * @param requestTimeout caller-owned whole-request timeout
+     * @param includeFirstByteBudget true for streaming requests that enforce a first-byte deadline
+     * @return request parameters carrying gateway transport headers
+     */
+    ResponseCreateParams applyGatewayHeaders(
+            ResponseCreateParams baseParameters,
+            LlmGatewayTier tier,
+            LlmGatewayTier.Purpose purpose,
+            String stableInstructions,
+            Duration requestTimeout,
+            boolean includeFirstByteBudget) {
+        ResponseCreateParams parametersWithCacheHeaders = baseParameters;
+        if (stableInstructions != null && !stableInstructions.isBlank()) {
+            String cacheKey = promptCacheKey(purpose, stableInstructions);
+            ResponseCreateParams.Builder cacheBuilder =
+                    baseParameters.toBuilder().promptCacheKey(cacheKey);
+            if (qualifiesForPrefixAffinity(stableInstructions)) {
+                cacheBuilder.putAdditionalHeader(LlmGatewayTier.REQUEST_AFFINITY_KEY_HEADER, cacheKey);
+            }
+            parametersWithCacheHeaders = cacheBuilder.build();
+        }
+        return applyGatewayTransportHeaders(
+                parametersWithCacheHeaders, tier, purpose, requestTimeout, includeFirstByteBudget);
+    }
+
+    /**
+     * Attaches gateway workload attribution and caller budget headers without modifying cache keys.
+     *
+     * @param baseParameters base OpenAI Responses API parameters
+     * @param tier gateway request tier owning the workload label
+     * @param purpose operation purpose for workload attribution
+     * @param requestTimeout caller-owned whole-request timeout
+     * @param includeFirstByteBudget true for streaming requests that enforce a first-byte deadline
+     * @return request parameters carrying gateway transport headers
+     */
+    static ResponseCreateParams applyGatewayTransportHeaders(
+            ResponseCreateParams baseParameters,
+            LlmGatewayTier tier,
+            LlmGatewayTier.Purpose purpose,
+            Duration requestTimeout,
+            boolean includeFirstByteBudget) {
+        ResponseCreateParams.Builder requestParametersBuilder = baseParameters.toBuilder()
+                .putAdditionalHeader(LlmGatewayTier.REQUEST_WORKLOAD_HEADER, tier.workloadHeader(purpose));
+        LlmGatewayTier.callerBudgetMillis(requestTimeout)
+                .ifPresent(budgetMillis -> requestParametersBuilder.putAdditionalHeader(
+                        LlmGatewayTier.REQUEST_CALLER_BUDGET_HEADER, budgetMillis));
+        if (includeFirstByteBudget) {
+            LlmGatewayTier.firstByteBudgetSeconds(requestTimeout)
+                    .ifPresent(firstByteSeconds -> requestParametersBuilder.putAdditionalHeader(
+                            LlmGatewayTier.REQUEST_FIRST_BYTE_BUDGET_HEADER, firstByteSeconds));
+        }
+        return requestParametersBuilder.build();
+    }
+
     /** Derives routing affinity from the operation and reusable prefix, excluding current input. */
     String promptCacheKey(LlmGatewayTier.Purpose purpose, String stableInstructions) {
         String prefixIdentity = purpose.name() + "\n" + openaiModel + "\n" + stableInstructions;
         return "java-chat:" + UUID.nameUUIDFromBytes(prefixIdentity.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * Reports whether a reusable instruction prefix is large enough to benefit from gateway KV-cache affinity.
+     */
+    boolean qualifiesForPrefixAffinity(String stableInstructions) {
+        return stableInstructions != null
+                && !stableInstructions.isBlank()
+                && chunker.countTokens(stableInstructions) >= AFFINITY_KEY_MIN_PREFIX_TOKENS;
     }
 
     String configuredModelId() {

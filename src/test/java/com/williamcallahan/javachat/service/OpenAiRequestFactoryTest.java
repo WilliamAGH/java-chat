@@ -351,6 +351,37 @@ class OpenAiRequestFactoryTest {
         assertTrue(chunker.countTokens(truncatedPrompt) <= CHAT_TEST_INPUT_TOKEN_BUDGET);
     }
 
+    @Test
+    void prepareStreamingRequestSetsAffinityKeyOnlyForLargeReusablePrefix() {
+        OpenAiRequestFactory requestFactory = createRequestFactory("");
+        StructuredPrompt shortSystemPrompt = new StructuredPrompt(
+                new SystemSegment("Follow the Java teaching policy", 8),
+                List.of(),
+                List.of(),
+                new CurrentQuerySegment("Explain records", 2));
+        String largeSystemInstructions = "Official Java documentation policy and guidance. ".repeat(200);
+        StructuredPrompt largeSystemPrompt = new StructuredPrompt(
+                new SystemSegment(largeSystemInstructions, 1_400),
+                List.of(),
+                List.of(),
+                new CurrentQuerySegment("Explain records", 2));
+
+        ResponseCreateParams shortParams = requestFactory
+                .prepareStreamingRequest(LlmGatewayTier.Purpose.CHAT_ANSWER, shortSystemPrompt, 0.4)
+                .responseParams();
+        ResponseCreateParams largeParams = requestFactory
+                .prepareStreamingRequest(LlmGatewayTier.Purpose.CHAT_ANSWER, largeSystemPrompt, 0.4)
+                .responseParams();
+
+        assertTrue(shortParams
+                ._additionalHeaders()
+                .values(LlmGatewayTier.REQUEST_AFFINITY_KEY_HEADER)
+                .isEmpty());
+        assertEquals(
+                List.of(largeParams.promptCacheKey().orElseThrow()),
+                largeParams._additionalHeaders().values(LlmGatewayTier.REQUEST_AFFINITY_KEY_HEADER));
+    }
+
     private static void assertInputMessage(
             ResponseInputItem responseInputItem, EasyInputMessage.Role expectedRole, String expectedMessageText) {
         assertTrue(responseInputItem.isEasyInputMessage());

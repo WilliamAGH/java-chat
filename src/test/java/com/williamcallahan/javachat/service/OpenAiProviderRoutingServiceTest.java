@@ -279,6 +279,20 @@ class OpenAiProviderRoutingServiceTest {
     }
 
     @Test
+    void recoverableStreamingFailureHonorsShouldRetryFalseHeader() {
+        OpenAiProviderRoutingService routingService = createRoutingService();
+        Headers retryForbiddenHeaders = Headers.builder()
+                .put(LlmGatewayTier.RESPONSE_SHOULD_RETRY_HEADER, "false")
+                .build();
+        InternalServerException retryForbiddenServerFailure = InternalServerException.builder()
+                .statusCode(503)
+                .headers(retryForbiddenHeaders)
+                .build();
+
+        assertFalse(routingService.isRecoverableStreamingFailure(retryForbiddenServerFailure));
+    }
+
+    @Test
     void gatewayTimeoutBackoffMakesNextConfiguredProviderRequestRetryable() {
         RateLimitService rateLimitService = mock(RateLimitService.class);
         when(rateLimitService.tryReserveRequest(RateLimitService.ApiProvider.OPENAI))

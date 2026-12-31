@@ -221,6 +221,22 @@ final class EmbeddingBatchEmbedder {
                         + embeddingVector.length + " for batch [" + batchStartIndex + ".." + (batchEndIndex - 1)
                         + "]");
             }
+            for (int componentIndex = 0; componentIndex < embeddingVector.length; componentIndex++) {
+                float component = embeddingVector[componentIndex];
+                if (!Float.isFinite(component)) {
+                    throw new EmbeddingServiceUnavailableException("Embedding response contained non-finite value "
+                            + component
+                            + " at document index "
+                            + documentIndex
+                            + " component "
+                            + componentIndex
+                            + " for batch ["
+                            + batchStartIndex
+                            + ".."
+                            + (batchEndIndex - 1)
+                            + "]");
+                }
+            }
         }
     }
 
