@@ -333,6 +333,21 @@ class EmbeddingBatchEmbedderTest {
     }
 
     @Test
+    void rejectsNonFiniteEmbeddingVectorsBeforeReturning() {
+        float[] nanVector = new float[EMBEDDING_DIMENSIONS];
+        nanVector[0] = Float.NaN;
+        RecordingEmbeddingClient embeddingClient =
+                new RecordingEmbeddingClient(EMBEDDING_DIMENSIONS, (requestIndex, textBatch) -> List.of(nanVector));
+
+        EmbeddingServiceUnavailableException nonFiniteFailure = assertThrows(
+                EmbeddingServiceUnavailableException.class,
+                () -> EmbeddingBatchEmbedder.embedDocuments(
+                        LlmGatewayTier.Purpose.CONTENT_INDEX_EMBEDDING, embeddingClient, sequentialDocuments(1)));
+
+        assertTrue(nonFiniteFailure.getMessage().contains("non-finite"));
+    }
+
+    @Test
     void exhaustsBoundedRetriesForTemporaryProviderFailures() {
         AtomicInteger providerAttempts = new AtomicInteger();
         RecordingEmbeddingClient embeddingClient =

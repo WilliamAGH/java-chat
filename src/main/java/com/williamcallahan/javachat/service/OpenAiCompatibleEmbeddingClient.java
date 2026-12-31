@@ -394,14 +394,22 @@ public class OpenAiCompatibleEmbeddingClient implements EmbeddingClient, AutoClo
             requestPermitAcquired = true;
             OpenAIClientAsync requestClient = clientFor(requestTier).async();
             CompletableFuture<CreateEmbeddingResponse> embeddingResponseFuture = requestLaunchPacerFor(requestTier)
-                    .dispatch(requestDeadlineNanos, callerBudgetConstrained, () -> requestClient
-                            .embeddings()
-                            .create(
-                                    embeddingRequest,
-                                    RequestOptions.builder()
-                                            .timeout(embeddingTimeout(remainingRequestDuration(
-                                                    requestDeadlineNanos, callerBudgetConstrained)))
-                                            .build()));
+                    .dispatch(requestDeadlineNanos, callerBudgetConstrained, () -> {
+                        Duration transportBudget =
+                                remainingRequestDuration(requestDeadlineNanos, callerBudgetConstrained);
+                        EmbeddingCreateParams budgetedRequest = LlmGatewayTier.callerBudgetMillis(transportBudget)
+                                .map(budgetMillis -> embeddingRequest.toBuilder()
+                                        .putAdditionalHeader(LlmGatewayTier.REQUEST_CALLER_BUDGET_HEADER, budgetMillis)
+                                        .build())
+                                .orElse(embeddingRequest);
+                        return requestClient
+                                .embeddings()
+                                .create(
+                                        budgetedRequest,
+                                        RequestOptions.builder()
+                                                .timeout(embeddingTimeout(transportBudget))
+                                                .build());
+                    });
             CompletableFuture<CreateEmbeddingResponse> accountedEmbeddingResponseFuture =
                     embeddingResponseFuture.whenComplete((completedEmbeddingResponse, embeddingFailure) -> {
                         recordProviderCooldownFromFutureFailure(embeddingFailure, requestTier, purpose);
@@ -497,6 +505,13 @@ public class OpenAiCompatibleEmbeddingClient implements EmbeddingClient, AutoClo
     private EmbeddingServiceUnavailableException wrapServiceError(
             OpenAIServiceException exception, LlmGatewayTier requestTier) {
         int statusCode = exception.statusCode();
+        String details = sanitizeMessage(exception.getMessage());
+        String failureMessage = details.isBlank()
+                ? "Remote embedding provider returned HTTP " + statusCode
+                : "Remote embedding provider returned HTTP " + statusCode + ": " + details;
+        if (LlmGatewayTier.forbidsRetry(exception.headers())) {
+            return new EmbeddingServiceUnavailableException(failureMessage, exception);
+        }
         if (statusCode == HttpStatus.TOO_MANY_REQUESTS.value()) {
             try {
                 RateLimitDecision retryDecision =
@@ -520,10 +535,6 @@ public class OpenAiCompatibleEmbeddingClient implements EmbeddingClient, AutoClo
                         "Remote embedding provider returned HTTP 429 without authoritative retry timing", exception);
             }
         }
-        String details = sanitizeMessage(exception.getMessage());
-        String failureMessage = details.isBlank()
-                ? "Remote embedding provider returned HTTP " + statusCode
-                : "Remote embedding provider returned HTTP " + statusCode + ": " + details;
         if (statusCode == HttpStatus.REQUEST_TIMEOUT.value()
                 || statusCode == HttpStatus.CONFLICT.value()
                 || statusCode >= HttpStatus.INTERNAL_SERVER_ERROR.value()) {
@@ -758,7 +769,12 @@ public class OpenAiCompatibleEmbeddingClient implements EmbeddingClient, AutoClo
 
         float[] vector = new float[embeddingEntries.size()];
         for (int vectorIndex = 0; vectorIndex < embeddingEntries.size(); vectorIndex++) {
-            vector[vectorIndex] = embeddingEntries.get(vectorIndex);
+            float component = embeddingEntries.get(vectorIndex);
+            if (!Float.isFinite(component)) {
+                throw new EmbeddingServiceUnavailableException(
+                        "Remote embedding payload invalid: non-finite value " + component + " at index " + vectorIndex);
+            }
+            vector[vectorIndex] = component;
         }
         return vector;
     }

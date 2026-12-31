@@ -192,13 +192,13 @@ public class OpenAIStreamingService {
         java.util.Objects.requireNonNull(purpose, "purpose");
         return Mono.defer(() -> {
             RateLimitService.ApiProvider configuredProvider = providerRoutingService.configuredProvider();
-            ResponseCreateParams baseRequestParameters =
-                    buildCompletionRequest(prompt, temperature, configuration).toBuilder()
-                            .promptCacheKey(requestFactory.promptCacheKey(purpose, prompt.instructions()))
-                            .putAdditionalHeader(
-                                    LlmGatewayTier.REQUEST_WORKLOAD_HEADER,
-                                    workloadTier().workloadHeader(purpose))
-                            .build();
+            ResponseCreateParams baseRequestParameters = requestFactory.applyGatewayHeaders(
+                    buildCompletionRequest(prompt, temperature, configuration),
+                    workloadTier(),
+                    purpose,
+                    prompt.instructions(),
+                    configuration.requestTimeout(),
+                    false);
             RequestOptions requestOptions = RequestOptions.builder()
                     .timeout(Timeout.builder()
                             .request(configuration.requestTimeout())
@@ -268,11 +268,13 @@ public class OpenAIStreamingService {
             AtomicBoolean emittedVisibleText = new AtomicBoolean(false);
             return executeStreamingRequest(
                             providerAdmission.client(),
-                            preparedStreamingRequest.responseParams().toBuilder()
-                                    .putAdditionalHeader(
-                                            LlmGatewayTier.REQUEST_WORKLOAD_HEADER,
-                                            workloadTier().workloadHeader(purpose))
-                                    .build(),
+                            requestFactory.applyGatewayHeaders(
+                                    preparedStreamingRequest.responseParams(),
+                                    workloadTier(),
+                                    purpose,
+                                    null,
+                                    streamingRequestTimeout(),
+                                    true),
                             configuredProvider,
                             purpose)
                     .doOnNext(textChunk -> {

@@ -72,10 +72,52 @@ class OpenAiCompatibleEmbeddingClientWireTest {
         String expectedClientHost = LlmGatewayClientHost.clientHeaders()
                 .get(LlmGatewayClientHost.CLIENT_HOST_HEADER)
                 .getFirst();
-        capturedRequests.forEach(
-                capturedRequest -> assertEquals(expectedClientHost, capturedRequest.clientHostHeader()));
+        capturedRequests.forEach(capturedRequest -> {
+            assertEquals(expectedClientHost, capturedRequest.clientHostHeader());
+            assertFalse(capturedRequest.callerBudgetHeader() == null
+                    || capturedRequest.callerBudgetHeader().isBlank());
+        });
         assertGatewayRequest(capturedRequests.get(0), "production-z", 1);
         assertGatewayRequest(capturedRequests.get(1), "batch", BATCH_INPUT_COUNT);
+    }
+
+    @Test
+    void honorsShouldRetryFalseHeaderOnRateLimitedEmbeddingResponse() throws IOException {
+        HttpServer embeddingServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        embeddingServer.createContext("/v1/embeddings", exchange -> {
+            exchange.getRequestBody().readAllBytes();
+            byte[] errorBody = "{\"error\":{\"message\":\"quota exhausted\"}}".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.getResponseHeaders().set(LlmGatewayTier.RESPONSE_SHOULD_RETRY_HEADER, "false");
+            exchange.sendResponseHeaders(429, errorBody.length);
+            try (OutputStream exchangeBody = exchange.getResponseBody()) {
+                exchangeBody.write(errorBody);
+            }
+        });
+        embeddingServer.start();
+
+        String gatewayBaseUrl =
+                "http://127.0.0.1:" + embeddingServer.getAddress().getPort() + "/v1";
+        try (OpenAiCompatibleEmbeddingClient embeddingClient = OpenAiCompatibleEmbeddingClient.create(
+                gatewayBaseUrl,
+                TEST_API_KEY,
+                new OpenAiCompatibleEmbeddingClient.GatewaySettings(
+                        EMBEDDING_MODEL,
+                        EMBEDDING_DIMENSIONS,
+                        OpenAiCompatibleEmbeddingClient.RequestLimits.live(
+                                TEST_LIVE_MAX_CONCURRENT_REQUESTS, TEST_UNTHROTTLED_REQUESTS_PER_SECOND),
+                        OpenAiCompatibleEmbeddingClient.RequestLimits.batch(
+                                TEST_BATCH_MAX_CONCURRENT_REQUESTS, TEST_UNTHROTTLED_REQUESTS_PER_SECOND)))) {
+            EmbeddingServiceUnavailableException failure = org.junit.jupiter.api.Assertions.assertThrows(
+                    EmbeddingServiceUnavailableException.class,
+                    () -> embeddingClient.embed(
+                            LlmGatewayTier.Purpose.CONTENT_INDEX_EMBEDDING,
+                            List.of("do not retry"),
+                            LlmGatewayTier.BATCH));
+            assertFalse(failure instanceof EmbeddingServiceTemporarilyUnavailableException);
+        } finally {
+            embeddingServer.stop(0);
+        }
     }
 
     private void handleEmbeddingRequest(HttpExchange exchange, List<CapturedEmbeddingRequest> capturedRequests)
@@ -89,6 +131,7 @@ class OpenAiCompatibleEmbeddingClientWireTest {
                 exchange.getRequestHeaders().getFirst("X-Tier"),
                 exchange.getRequestHeaders().getFirst("X-User-ID"),
                 exchange.getRequestHeaders().getFirst(LlmGatewayClientHost.CLIENT_HOST_HEADER),
+                exchange.getRequestHeaders().getFirst(LlmGatewayTier.REQUEST_CALLER_BUDGET_HEADER),
                 embeddingRequest));
 
         ArrayNode inputTexts = (ArrayNode) embeddingRequest.path("input");
@@ -147,5 +190,6 @@ class OpenAiCompatibleEmbeddingClientWireTest {
             String tierHeader,
             String workloadHeader,
             String clientHostHeader,
+            String callerBudgetHeader,
             JsonNode embeddingRequest) {}
 }

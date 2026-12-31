@@ -308,7 +308,16 @@ public final class LocalEmbeddingClient implements EmbeddingClient {
             if (embeddingValue == null) {
                 throw new IllegalStateException("Local embedding value was null at index " + valueIndex);
             }
-            embeddingVector[valueIndex] = embeddingValue.floatValue();
+            if (!Double.isFinite(embeddingValue)) {
+                throw new EmbeddingServiceUnavailableException(
+                        "Local embedding value was non-finite at index " + valueIndex + ": " + embeddingValue);
+            }
+            float component = embeddingValue.floatValue();
+            if (!Float.isFinite(component)) {
+                throw new EmbeddingServiceUnavailableException(
+                        "Local embedding value overflowed float range at index " + valueIndex + ": " + embeddingValue);
+            }
+            embeddingVector[valueIndex] = component;
         }
 
         log.debug("Retrieved embedding vector of dimension: {}", embeddingVector.length);
