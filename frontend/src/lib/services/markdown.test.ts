@@ -441,10 +441,16 @@ describe("parseMarkdown", () => {
   it("escapes link titles while preserving the new-tab attributes", () => {
     const markdown = '[docs](https://example.com/ "Tom & Jerry <Guide>")';
     const renderedHtml = parseMarkdown(markdown);
+    const container = document.createElement("div");
+    container.innerHTML = renderedHtml;
+    const link = container.querySelector("a");
 
-    expect(renderedHtml).toContain(
-      '<a href="https://example.com/" title="Tom &amp; Jerry <Guide>" target="_blank" rel="noopener noreferrer">docs</a>',
-    );
+    expect(link?.getAttribute("href")).toBe("https://example.com/");
+    expect(link?.getAttribute("title")).toBe("Tom & Jerry <Guide>");
+    expect(link?.getAttribute("target")).toBe("_blank");
+    expect(link?.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(link?.textContent).toBe("docs");
+    expect(container.querySelector("guide")).toBeNull();
   });
 
   it("is SSR-safe - does not use document APIs", () => {
