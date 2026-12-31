@@ -268,11 +268,10 @@ public class OpenAIStreamingService {
             AtomicBoolean emittedVisibleText = new AtomicBoolean(false);
             return executeStreamingRequest(
                             providerAdmission.client(),
-                            requestFactory.applyGatewayHeaders(
+                            OpenAiRequestFactory.applyGatewayTransportHeaders(
                                     preparedStreamingRequest.responseParams(),
                                     workloadTier(),
                                     purpose,
-                                    null,
                                     streamingRequestTimeout(),
                                     true),
                             configuredProvider,

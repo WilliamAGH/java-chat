@@ -290,15 +290,38 @@ public final class OpenAiRequestFactory {
             String stableInstructions,
             Duration requestTimeout,
             boolean includeFirstByteBudget) {
-        ResponseCreateParams.Builder requestParametersBuilder = baseParameters.toBuilder()
-                .putAdditionalHeader(LlmGatewayTier.REQUEST_WORKLOAD_HEADER, tier.workloadHeader(purpose));
+        ResponseCreateParams parametersWithCacheHeaders = baseParameters;
         if (stableInstructions != null && !stableInstructions.isBlank()) {
             String cacheKey = promptCacheKey(purpose, stableInstructions);
-            requestParametersBuilder.promptCacheKey(cacheKey);
+            ResponseCreateParams.Builder cacheBuilder =
+                    baseParameters.toBuilder().promptCacheKey(cacheKey);
             if (qualifiesForPrefixAffinity(stableInstructions)) {
-                requestParametersBuilder.putAdditionalHeader(LlmGatewayTier.REQUEST_AFFINITY_KEY_HEADER, cacheKey);
+                cacheBuilder.putAdditionalHeader(LlmGatewayTier.REQUEST_AFFINITY_KEY_HEADER, cacheKey);
             }
+            parametersWithCacheHeaders = cacheBuilder.build();
         }
+        return applyGatewayTransportHeaders(
+                parametersWithCacheHeaders, tier, purpose, requestTimeout, includeFirstByteBudget);
+    }
+
+    /**
+     * Attaches gateway workload attribution and caller budget headers without modifying cache keys.
+     *
+     * @param baseParameters base OpenAI Responses API parameters
+     * @param tier gateway request tier owning the workload label
+     * @param purpose operation purpose for workload attribution
+     * @param requestTimeout caller-owned whole-request timeout
+     * @param includeFirstByteBudget true for streaming requests that enforce a first-byte deadline
+     * @return request parameters carrying gateway transport headers
+     */
+    static ResponseCreateParams applyGatewayTransportHeaders(
+            ResponseCreateParams baseParameters,
+            LlmGatewayTier tier,
+            LlmGatewayTier.Purpose purpose,
+            Duration requestTimeout,
+            boolean includeFirstByteBudget) {
+        ResponseCreateParams.Builder requestParametersBuilder = baseParameters.toBuilder()
+                .putAdditionalHeader(LlmGatewayTier.REQUEST_WORKLOAD_HEADER, tier.workloadHeader(purpose));
         LlmGatewayTier.callerBudgetMillis(requestTimeout)
                 .ifPresent(budgetMillis -> requestParametersBuilder.putAdditionalHeader(
                         LlmGatewayTier.REQUEST_CALLER_BUDGET_HEADER, budgetMillis));
