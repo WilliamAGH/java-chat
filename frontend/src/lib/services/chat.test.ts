@@ -1,14 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { streamSseMock } = vi.hoisted(() => {
-  return { streamSseMock: vi.fn() };
+  return { streamSseMock: vi.fn<typeof import("./sse").streamSse>() };
 });
 
 vi.mock("./sse", () => {
   return { streamSse: streamSseMock };
 });
 
-import { hasVisibleChatMessageText, streamChat } from "./chat";
+import { hasVisibleChatMessageText, streamChat, type StreamChatOptions } from "./chat";
+
+type ChatChunkCallback = Parameters<typeof streamChat>[2];
 
 describe("streamChat", () => {
   beforeEach(() => {
@@ -26,9 +28,9 @@ describe("streamChat", () => {
       throw streamFailure;
     });
 
-    const onChunk = vi.fn();
-    const onStatus = vi.fn();
-    const onError = vi.fn();
+    const onChunk = vi.fn<ChatChunkCallback>();
+    const onStatus = vi.fn<NonNullable<StreamChatOptions["onStatus"]>>();
+    const onError = vi.fn<NonNullable<StreamChatOptions["onError"]>>();
     const streamAbortController = new AbortController();
 
     await expect(
@@ -63,9 +65,9 @@ describe("streamChat", () => {
       throw new Error("OverflowException: malformed response frame");
     });
 
-    const onChunk = vi.fn();
-    const onStatus = vi.fn();
-    const onError = vi.fn();
+    const onChunk = vi.fn<ChatChunkCallback>();
+    const onStatus = vi.fn<NonNullable<StreamChatOptions["onStatus"]>>();
+    const onError = vi.fn<NonNullable<StreamChatOptions["onError"]>>();
 
     await expect(
       streamChat("session-2", "Explain records", onChunk, { onStatus, onError }),
@@ -90,9 +92,9 @@ describe("streamChat", () => {
       throw new Error("Unexpected provider failure");
     });
 
-    const onChunk = vi.fn();
-    const onStatus = vi.fn();
-    const onError = vi.fn();
+    const onChunk = vi.fn<ChatChunkCallback>();
+    const onStatus = vi.fn<NonNullable<StreamChatOptions["onStatus"]>>();
+    const onError = vi.fn<NonNullable<StreamChatOptions["onError"]>>();
 
     await expect(
       streamChat("session-3", "Explain virtual threads", onChunk, { onStatus, onError }),
@@ -113,8 +115,8 @@ describe("streamChat", () => {
     streamSseMock.mockImplementationOnce(async (_url, _body, callbacks) => {
       callbacks.onProvider?.(selectedProvider);
     });
-    const onChunk = vi.fn();
-    const onProvider = vi.fn();
+    const onChunk = vi.fn<ChatChunkCallback>();
+    const onProvider = vi.fn<NonNullable<StreamChatOptions["onProvider"]>>();
 
     await streamChat("session-4", "Explain sealed classes", onChunk, { onProvider });
 

@@ -27,7 +27,7 @@
     /** Stable identifier for the in-progress assistant message (if present). */
     streamingMessageId?: string | null
     /** Custom renderer for each message. Receives message, index, and streaming flag. Defaults to MessageBubble. */
-    messageRenderer?: Snippet<[{ message: ChatMessage; index: number; isStreaming: boolean }]>
+    messageRenderer?: Snippet<[{ message: ChatMessage; index: number; isStreaming: boolean }]> | undefined
   }
 
   let {

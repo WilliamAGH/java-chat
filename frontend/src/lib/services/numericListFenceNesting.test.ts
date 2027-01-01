@@ -27,7 +27,7 @@ describe("numeric list fence nesting", () => {
           const nestedCodeBlocks = renderedContainer.querySelectorAll("ol > li pre > code");
 
           expect(nestedCodeBlocks).toHaveLength(1);
-          expect(nestedCodeBlocks[0].textContent).toContain("{{name}}\nGoodbye");
+          expect(nestedCodeBlocks[0]?.textContent).toContain("{{name}}\nGoodbye");
           expect(renderedContainer.querySelectorAll(":scope > pre")).toHaveLength(0);
         }
       }
@@ -51,7 +51,7 @@ describe("numeric list fence nesting", () => {
         const nestedCodeBlocks = renderedContainer.querySelectorAll("ol > li pre > code");
 
         expect(nestedCodeBlocks).toHaveLength(1);
-        expect(nestedCodeBlocks[0].textContent).toContain("{{name}}\n```ruby\nGoodbye");
+        expect(nestedCodeBlocks[0]?.textContent).toContain("{{name}}\n```ruby\nGoodbye");
         expect(renderedContainer.querySelectorAll(":scope > pre")).toHaveLength(0);
       }
     }
@@ -116,8 +116,8 @@ describe("numeric list fence nesting", () => {
           const nestedCodeBlocks = renderedContainer.querySelectorAll("ol > li pre > code");
 
           expect(nestedCodeBlocks).toHaveLength(1);
-          expect(nestedCodeBlocks[0].textContent).toContain("template body");
-          expect(nestedCodeBlocks[0].textContent?.includes(fenceMarker)).toBe(closingOffset === 4);
+          expect(nestedCodeBlocks[0]?.textContent).toContain("template body");
+          expect(nestedCodeBlocks[0]?.textContent?.includes(fenceMarker)).toBe(closingOffset === 4);
         }
       }
     }

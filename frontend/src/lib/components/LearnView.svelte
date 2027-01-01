@@ -420,9 +420,8 @@
         updater: (message: MessageWithCitations) => MessageWithCitations,
     ): void {
         const targetIndex = findMessageIndex(messageId);
-        if (targetIndex < 0) return;
-
         const existingMessage = messages[targetIndex];
+        if (existingMessage === undefined) return;
         const updatedMessage = updater(existingMessage);
 
         messages = [

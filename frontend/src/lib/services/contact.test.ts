@@ -133,7 +133,7 @@ describe("ContactSubmissionSchema", () => {
 
 describe("submitContactMessage", () => {
   beforeEach(() => {
-    vi.stubGlobal("fetch", vi.fn());
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>());
   });
 
   afterEach(() => {
@@ -148,9 +148,9 @@ describe("submitContactMessage", () => {
 
     expect(submitOutcome).toEqual({ success: true });
     expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
-    const [requestTarget, requestInit] = vi.mocked(fetch).mock.calls[0];
-    expect(requestTarget).toBe(CONTACT_ENDPOINT);
-    expect(requestInit?.method).toBe("POST");
+    const postedRequest = vi.mocked(fetch).mock.calls[0];
+    expect(postedRequest?.[0]).toBe(CONTACT_ENDPOINT);
+    expect(postedRequest?.[1]?.method).toBe("POST");
     expect(lastPostedSubmission()).toEqual(submission);
   });
 

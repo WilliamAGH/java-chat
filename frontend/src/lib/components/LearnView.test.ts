@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach, assert } from "vitest";
 import { render, fireEvent } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { createCitationPartialFailureStatusFixture } from "../../test/citationPartialFailureStatus";
@@ -13,11 +13,15 @@ type GuidedCitationFetchOptions = Parameters<
   typeof import("../services/guided").fetchGuidedLessonCitations
 >[1];
 type GuidedStreamCallbacks = import("../services/guided").GuidedStreamCallbacks;
+type ClearChatFetch = (
+  ...args: Parameters<typeof fetch>
+) => Promise<Pick<Response, "ok" | "status" | "statusText" | "text">>;
 
 const fetchTocMock = vi.fn<FetchTocFunction>();
-const streamLessonContentMock = vi.fn();
-const fetchGuidedLessonCitationsMock = vi.fn();
-const streamGuidedChatMock = vi.fn();
+const streamLessonContentMock = vi.fn<typeof import("../services/guided").streamLessonContent>();
+const fetchGuidedLessonCitationsMock =
+  vi.fn<typeof import("../services/guided").fetchGuidedLessonCitations>();
+const streamGuidedChatMock = vi.fn<typeof import("../services/guided").streamGuidedChat>();
 const TERMINAL_GUIDED_STREAM_FAILURE_MESSAGE = "The guided provider ended the stream";
 const TEST_GUIDED_LESSON = createGuidedLessonFixture("intro", "Test Lesson", "Lesson summary");
 const OFFSCREEN_MESSAGES_SCROLL_HEIGHT = 1_000;
@@ -557,7 +561,7 @@ describe("LearnView guided chat streaming stability", () => {
 
     expect(await learnView.findByText("Recovered guided answer")).toBeInTheDocument();
     expect(streamGuidedChatMock).toHaveBeenCalledTimes(2);
-    expect(streamGuidedChatMock.mock.calls[1][2]).toBe("Explain records");
+    expect(streamGuidedChatMock.mock.calls[1]?.[2]).toBe("Explain records");
     expect(learnView.queryByText("Response preparation timed out")).toBeNull();
     expect(learnView.container.querySelectorAll(".message.user")).toHaveLength(1);
   });
@@ -577,9 +581,10 @@ describe("LearnView guided chat streaming stability", () => {
     const learnView = render(LearnViewComponent, { props: { selectedSlug: "intro" } });
 
     expect(await learnView.findByRole("button", { name: "All Lessons" })).toBeInTheDocument();
+    const expectedAbortSignal: unknown = expect.any(AbortSignal);
     expect(streamLessonContentMock).toHaveBeenCalledWith(
       "intro",
-      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      expect.objectContaining({ signal: expectedAbortSignal }),
     );
   });
 
@@ -648,7 +653,7 @@ describe("LearnView guided chat streaming stability", () => {
   it("clears the new-updates indicator when clearing chat", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue({
+      vi.fn<ClearChatFetch>().mockResolvedValue({
         ok: true,
         status: 200,
         statusText: "OK",
@@ -756,7 +761,7 @@ describe("LearnView guided chat streaming stability", () => {
   });
 
   it("cancels the guided stream and clears messages without late writes after clear chat", async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
+    const fetchMock = vi.fn<ClearChatFetch>().mockResolvedValue({
       ok: true,
       status: 200,
       statusText: "OK",
@@ -832,10 +837,15 @@ describe("LearnView guided chat streaming stability", () => {
     await findByText("Hello again");
 
     expect(guidedSessionIds).toHaveLength(2);
-    expect(guidedSessionIds[1]).not.toBe(guidedSessionIds[0]);
+    const [clearedSessionId, nextSessionId] = guidedSessionIds;
+    assert.isDefined(
+      clearedSessionId,
+      "Expected the guided stream to record the cleared session ID",
+    );
+    expect(nextSessionId).not.toBe(clearedSessionId);
 
     expect(fetchMock).toHaveBeenCalledWith(
-      `/api/chat/clear?sessionId=${encodeURIComponent(guidedSessionIds[0])}`,
+      `/api/chat/clear?sessionId=${encodeURIComponent(clearedSessionId)}`,
       expect.objectContaining({ method: "POST" }),
     );
     expect(abortSignalsByStream[0]?.aborted ?? false).toBe(true);

@@ -1,5 +1,5 @@
 import { render, fireEvent } from "@testing-library/svelte";
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 import PrivacyPage from "./PrivacyPage.svelte";
 
 describe("PrivacyPage", () => {
@@ -39,10 +39,14 @@ describe("PrivacyPage", () => {
   });
 
   it("navigates to the contact page through the SPA handler without a reload", async () => {
-    const onInternalNavigate = vi.fn();
+    const onInternalNavigate = vi.fn<(path: string) => void>();
     const privacyPage = render(PrivacyPage, { props: { onInternalNavigate } });
 
     const [firstContactFormLink] = privacyPage.getAllByRole("link", { name: /contact form/i });
+    assert.isDefined(
+      firstContactFormLink,
+      "Expected the privacy policy to link to the contact form",
+    );
     await fireEvent.click(firstContactFormLink);
 
     expect(onInternalNavigate).toHaveBeenCalledWith("/contact");

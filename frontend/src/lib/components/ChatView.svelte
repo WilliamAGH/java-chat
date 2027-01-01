@@ -95,9 +95,8 @@
         updater: (message: ChatSessionMessage) => ChatSessionMessage,
     ): void {
         const targetIndex = findMessageIndex(messageId);
-        if (targetIndex < 0) return;
-
         const existingMessage = chatSession.messages[targetIndex];
+        if (existingMessage === undefined) return;
         const updatedMessage = updater(existingMessage);
 
         chatSession.messages = [

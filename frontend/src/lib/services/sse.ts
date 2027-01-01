@@ -33,7 +33,7 @@ const DIAGNOSTIC_PAGE_PATH_MAX_LENGTH = 160;
 
 /** Optional request options for streaming fetch calls. */
 export interface StreamSseRequestOptions {
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
 }
 
 /**
@@ -42,13 +42,13 @@ export interface StreamSseRequestOptions {
  * honor the server's retryable flag; a plain Error would drop them.
  */
 export class StreamFailureError extends Error {
-  readonly details?: string;
-  readonly code?: string;
-  readonly retryable?: boolean;
-  readonly stage?: string;
-  httpStatus?: number;
-  requestId?: string;
-  retryAfterSeconds?: number;
+  readonly details?: string | undefined;
+  readonly code?: string | undefined;
+  readonly retryable?: boolean | undefined;
+  readonly stage?: string | undefined;
+  httpStatus?: number | undefined;
+  requestId?: string | undefined;
+  retryAfterSeconds?: number | undefined;
 
   constructor(streamError: StreamError, options?: ErrorOptions) {
     super(streamError.message, options);
@@ -63,10 +63,10 @@ export class StreamFailureError extends Error {
 /** Callbacks for SSE stream processing. */
 export interface SseCallbacks {
   onText: (streamText: string) => void;
-  onStatus?: (status: StreamStatus) => void;
-  onError?: (error: StreamError) => void;
-  onCitations?: (citations: Citation[]) => void;
-  onProvider?: (provider: ProviderEvent) => void;
+  onStatus?: ((status: StreamStatus) => void) | undefined;
+  onError?: ((error: StreamError) => void) | undefined;
+  onCitations?: ((citations: Citation[]) => void) | undefined;
+  onProvider?: ((provider: ProviderEvent) => void) | undefined;
 }
 
 /** User-facing summary when a stream request never reaches the server or drops mid-stream. */
@@ -260,7 +260,7 @@ export async function streamSse(
   source: string,
   requestOptions: StreamSseRequestOptions = {},
 ): Promise<void> {
-  const abortSignal = requestOptions.signal;
+  const { signal: abortSignal = null } = requestOptions;
   const startedAt = performance.now();
   let httpResponse: Response;
 
@@ -303,7 +303,7 @@ export async function streamSseGet(
   source: string,
   requestOptions: StreamSseRequestOptions = {},
 ): Promise<void> {
-  const abortSignal = requestOptions.signal;
+  const { signal: abortSignal = null } = requestOptions;
   const startedAt = performance.now();
   let httpResponse: Response;
 
@@ -362,7 +362,7 @@ async function consumeSseStream(
   httpResponse: Response,
   callbacks: SseCallbacks,
   source: string,
-  abortSignal?: AbortSignal,
+  abortSignal: AbortSignal | null,
 ): Promise<void> {
   if (!httpResponse.ok) {
     const apiError = await readApiError(httpResponse, `streamSse:${source}`);
@@ -490,11 +490,13 @@ async function consumeSseStream(
 
       const decodedText = decoder.decode(byteSegment, { stream: true });
       unprocessedText += decodedText;
-      const receivedLines = unprocessedText.split("\n");
-      unprocessedText = receivedLines[receivedLines.length - 1];
+      const lastLineBreak = unprocessedText.lastIndexOf("\n");
+      if (lastLineBreak === -1) continue;
+      const receivedLines = unprocessedText.slice(0, lastLineBreak).split("\n");
+      unprocessedText = unprocessedText.slice(lastLineBreak + 1);
 
-      for (let lineIndex = 0; lineIndex < receivedLines.length - 1; lineIndex++) {
-        processSseLine(receivedLines[lineIndex]);
+      for (const receivedLine of receivedLines) {
+        processSseLine(receivedLine);
       }
     }
   } catch (streamError) {

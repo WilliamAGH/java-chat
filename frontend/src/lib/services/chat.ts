@@ -27,7 +27,7 @@ export interface ChatMessage {
   isError?: boolean;
   streamErrorMessage?: string;
   /** Secondary explanation from the SSE error event, shown under the error message. */
-  errorDetails?: string;
+  errorDetails?: string | undefined;
   /** Whether the server flagged the failure as retryable; drives the retry action. */
   errorRetryable?: boolean;
 }
@@ -137,8 +137,9 @@ export async function fetchCitationsByEndpoint(
   logLabel: string,
   options: CitationFetchOptions = {},
 ): Promise<CitationFetchResult> {
+  const { signal = null } = options;
   try {
-    const citationsResponse = await fetch(citationUrl, { signal: options.signal });
+    const citationsResponse = await fetch(citationUrl, { signal });
     const citationsValidation = await validateFetchJson(
       citationsResponse,
       CitationsArraySchema,
@@ -151,7 +152,7 @@ export async function fetchCitationsByEndpoint(
 
     return { success: true, citations: citationsValidation.validated };
   } catch (error) {
-    if (options.signal?.aborted) {
+    if (signal?.aborted) {
       throw error;
     }
     const errorMessage =

@@ -16,9 +16,16 @@ const EXTERNAL_LINK_PATTERN = /^https?:\/\//i;
 /** noopener prevents the opened page from reaching window.opener; noreferrer drops the referrer. */
 const EXTERNAL_LINK_REL = "noopener noreferrer";
 
-interface EnrichmentToken extends Tokens.Generic {
-  type: "enrichment";
+interface EnrichmentRenderToken {
+  type: string;
   raw: string;
+  kind?: unknown;
+  content?: unknown;
+  resolved?: unknown;
+}
+
+interface EnrichmentToken extends EnrichmentRenderToken {
+  type: "enrichment";
   kind: string;
   content: string;
   resolved: boolean;
@@ -304,7 +311,7 @@ function isAttachedFenceStart(src: string, index: number): boolean {
   if (index <= 0 || index >= src.length) {
     return false;
   }
-  return src[index - 1].trim().length > 0;
+  return src.charAt(index - 1).trim().length > 0;
 }
 
 function appendLineBreakIfNeeded(text: string): string {
@@ -322,7 +329,7 @@ function consumeOpeningFence(content: string, cursor: number, marker: FenceMarke
   let text = content.slice(cursor, cursor + marker.length);
   let pos = cursor + marker.length;
 
-  while (pos < content.length && isFenceLanguageCharacter(content[pos])) {
+  while (pos < content.length && isFenceLanguageCharacter(content.charAt(pos))) {
     text += content[pos];
     pos++;
   }
@@ -517,7 +524,7 @@ function findEnrichmentStart(src: string): number {
       const opening = readEnrichmentOpening(src, cursor);
       if (opening) {
         let precedingIndex = cursor - 1;
-        while (precedingIndex >= 0 && " \t\r\n".includes(src[precedingIndex])) {
+        while (precedingIndex >= 0 && " \t\r\n".includes(src.charAt(precedingIndex))) {
           precedingIndex--;
         }
         return src[precedingIndex] === "}" && src[precedingIndex - 1] !== "}"
@@ -671,7 +678,7 @@ function createEnrichmentExtension(
         resolved: true,
       };
     },
-    renderer(token: Tokens.Generic): string {
+    renderer(token: EnrichmentRenderToken): string {
       if (token.type !== "enrichment") {
         return token.raw;
       }

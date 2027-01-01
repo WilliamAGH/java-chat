@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, waitFor } from "@testing-library/svelte";
 import MobileChatDrawer from "./MobileChatDrawer.svelte";
 
-class VisualViewportStub extends EventTarget implements VisualViewport {
+class VisualViewportStub extends EventTarget {
   readonly offsetLeft = 0;
   readonly pageLeft = 0;
   readonly pageTop = 0;
@@ -22,7 +22,7 @@ class VisualViewportStub extends EventTarget implements VisualViewport {
 const originalInnerHeightDescriptor = Object.getOwnPropertyDescriptor(window, "innerHeight");
 const originalVisualViewportDescriptor = Object.getOwnPropertyDescriptor(window, "visualViewport");
 
-function stubViewport(visualViewport: VisualViewport): void {
+function stubViewport(visualViewport: VisualViewportStub): void {
   Object.defineProperty(window, "innerHeight", {
     configurable: true,
     value: 800,
@@ -46,11 +46,11 @@ function renderOpenDrawer() {
       title: "Lesson chat",
       emptyStateSubject: "Java",
       placeholder: "Ask about Java",
-      onToggle: vi.fn(),
-      onClose: vi.fn(),
-      onClear: vi.fn(),
-      onSend: vi.fn(),
-      onScroll: vi.fn(),
+      onToggle: vi.fn<() => void>(),
+      onClose: vi.fn<() => void>(),
+      onClear: vi.fn<() => void>(),
+      onSend: vi.fn<(message: string) => void>(),
+      onScroll: vi.fn<() => void>(),
     },
   });
 }

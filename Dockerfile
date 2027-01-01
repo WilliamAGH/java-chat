@@ -26,6 +26,10 @@ RUN --mount=type=cache,target=/root/.npm \
 
 # Copy source files, validate, test, and build
 COPY frontend/ .
+COPY cli/package.json cli/tsconfig.json /app/cli/
+COPY cli/bin/ /app/cli/bin/
+COPY cli/test/ /app/cli/test/
+COPY src/test/resources/static/assets/application-a1b2c3d4.js /app/src/test/resources/static/assets/
 COPY .gitignore /app/.gitignore
 COPY Dockerfile /app/Dockerfile
 COPY docs/getting-started.md /app/docs/getting-started.md

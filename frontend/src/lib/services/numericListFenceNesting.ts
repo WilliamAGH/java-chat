@@ -1,4 +1,4 @@
-import type { Marked, Token } from "marked";
+import type { Marked, Token, Tokens } from "marked";
 
 const NEWLINE = "\n";
 const FENCE_MIN_LENGTH = 3;
@@ -157,6 +157,13 @@ function countLineBreaks(markdownText: string): number {
   return lineBreakCount;
 }
 
+// The enrichment extension has its own tag, so only Marked emits list tokens.
+function isListToken(token: Token): token is Pick<Tokens.List, "type" | "raw" | "ordered"> & {
+  items: Pick<Tokens.ListItem, "raw" | "tokens">[];
+} {
+  return token.type === "list";
+}
+
 function collectParsedOrderedMarkerLines(
   structuralTokens: readonly Token[],
   firstSourceLine: number,
@@ -165,7 +172,7 @@ function collectParsedOrderedMarkerLines(
   let tokenSourceLine = firstSourceLine;
 
   for (const structuralToken of structuralTokens) {
-    if (structuralToken.type === "list") {
+    if (isListToken(structuralToken)) {
       let listItemSourceLine = tokenSourceLine;
       for (const listItem of structuralToken.items) {
         if (structuralToken.ordered) {
@@ -212,8 +219,7 @@ export function nestNumericListFences(
   let targetIndentation = 0;
   let maximumSourceIndentation = COMMONMARK_MAX_FENCE_INDENTATION;
 
-  for (let lineIndex = 0; lineIndex < markdownLines.length; lineIndex++) {
-    const markdownLine = markdownLines[lineIndex];
+  for (const [lineIndex, markdownLine] of markdownLines.entries()) {
     if (fenceState.isOpen()) {
       const fenceCandidate = scanFenceWithinListContinuation(
         markdownLine,

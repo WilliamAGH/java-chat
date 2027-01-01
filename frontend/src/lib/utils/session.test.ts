@@ -34,7 +34,7 @@ describe("generateSessionId", () => {
     const sessionParts = sessionId.split("-");
     const randomSuffix = sessionParts[sessionParts.length - 1];
     expect(randomSuffix).toHaveLength(32);
-    expect(/^[0-9a-f]+$/.test(randomSuffix)).toBe(true);
+    expect(randomSuffix).toMatch(/^[0-9a-f]+$/);
   });
 
   it("falls back to padded Math.random output when crypto is unavailable", () => {

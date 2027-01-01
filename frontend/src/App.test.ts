@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { chatSession, resetChatSession } from "./lib/composables/chatSession.svelte";
@@ -134,6 +134,10 @@ describe("App route synchronization", () => {
       name: /contact form/i,
     });
     expect(remainingContactFormLinks.length).toBeGreaterThan(0);
+    assert.isDefined(
+      firstContactFormLink,
+      "Expected the privacy policy to link to the contact form",
+    );
 
     await fireEvent.click(firstContactFormLink);
 

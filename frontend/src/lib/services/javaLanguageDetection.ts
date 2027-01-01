@@ -47,7 +47,7 @@ function containsJavaKeyword(codeText: string): boolean {
 
 /** Adds Java highlighting metadata to unmarked code blocks that contain Java keywords. */
 export function applyJavaLanguageDetection(container: HTMLElement | null | undefined): void {
-  if (!container || typeof container.querySelectorAll !== "function") {
+  if (!container) {
     if (import.meta.env.DEV) {
       console.warn(
         "[markdown] applyJavaLanguageDetection called with invalid container:",

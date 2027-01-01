@@ -50,7 +50,10 @@ function credentialsPath() {
   return join(configHome, "javachat", "credentials.json");
 }
 
-/** Normalizes a host so "javachat.ai" and a trailing slash both resolve alike. */
+/**
+ * Normalizes a host so "javachat.ai" and a trailing slash both resolve alike.
+ * @param {string} host
+ */
 function normalizeHost(host) {
   const candidate = host.includes("://") ? host : `https://${host}`;
   let parsed;
@@ -72,32 +75,62 @@ function normalizeHost(host) {
   return parsed.origin;
 }
 
+/** @param {unknown} document */
+function isNonNullObject(document) {
+  return document !== null && typeof document === "object";
+}
+
+/** @param {unknown} input @returns {input is unknown[]} */
+function isUnknownArray(input) {
+  return Array.isArray(input);
+}
+
+/** @typedef {Record<string, { apiKey: string, sessionId: string }>} StoredCredentials */
+
+/**
+ * @param {unknown} parsedCredentials
+ * @returns {asserts parsedCredentials is StoredCredentials}
+ */
+function assertStoredCredentials(parsedCredentials) {
+  if (!isNonNullObject(parsedCredentials) || Array.isArray(parsedCredentials)) {
+    throw new Error("credential document must be a JSON object");
+  }
+  /** @type {[string, unknown][]} */
+  const storedEntries = Object.entries(parsedCredentials);
+  for (const [storedHost, storedCredential] of storedEntries) {
+    if (
+      !storedCredential ||
+      typeof storedCredential !== "object" ||
+      !("apiKey" in storedCredential) ||
+      typeof storedCredential.apiKey !== "string" ||
+      !storedCredential.apiKey.startsWith("ak_") ||
+      !("sessionId" in storedCredential) ||
+      typeof storedCredential.sessionId !== "string"
+    ) {
+      throw new Error(`credential entry for ${storedHost} is malformed`);
+    }
+  }
+}
+
+/** @returns {Promise<StoredCredentials>} */
 async function readCredentials() {
   try {
     const stored = await readFile(credentialsPath(), "utf8");
-    const parsed = JSON.parse(stored);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      throw new Error("credential document must be a JSON object");
-    }
-    for (const [storedHost, storedCredential] of Object.entries(parsed)) {
-      if (
-        !storedCredential ||
-        typeof storedCredential !== "object" ||
-        typeof storedCredential.apiKey !== "string" ||
-        !storedCredential.apiKey.startsWith("ak_") ||
-        typeof storedCredential.sessionId !== "string"
-      ) {
-        throw new Error(`credential entry for ${storedHost} is malformed`);
-      }
-    }
-    return parsed;
+    /** @type {unknown} */
+    const parsedCredentials = JSON.parse(stored);
+    assertStoredCredentials(parsedCredentials);
+    return parsedCredentials;
   } catch (readFailure) {
-    if (readFailure.code === "ENOENT") return {};
+    if (!(readFailure instanceof Error)) throw readFailure;
+    if ("code" in readFailure && readFailure.code === "ENOENT") return {};
     throw new Error(`Could not read ${credentialsPath()}: ${readFailure.message}`);
   }
 }
 
-/** Writes credentials owner-only; the file holds a live API key. */
+/**
+ * Writes credentials owner-only; the file holds a live API key.
+ * @param {StoredCredentials} allHosts
+ */
 async function writeCredentials(allHosts) {
   const path = credentialsPath();
   const credentialsDirectory = dirname(path);
@@ -107,6 +140,7 @@ async function writeCredentials(allHosts) {
   await chmod(path, CREDENTIALS_MODE);
 }
 
+/** @param {string} host */
 async function storedKeyFor(host) {
   const envKey = env.JAVACHAT_API_KEY?.trim();
   if (envKey) return envKey;
@@ -114,7 +148,10 @@ async function storedKeyFor(host) {
   return allHosts[host]?.apiKey ?? null;
 }
 
-/** Opens a URL in the desktop browser without failing the flow when none exists. */
+/**
+ * Opens a URL in the desktop browser without failing the flow when none exists.
+ * @param {string} url
+ */
 function openBrowser(url) {
   const opener = platform() === "darwin" ? "open" : "xdg-open";
   const openerArguments = [url];
@@ -156,6 +193,9 @@ fetch("/complete", {
  * 127.0.0.1 on an ephemeral port, accepts exactly one matching callback, and
  * closes. A mismatched or missing state is rejected so another local page
  * cannot hand this process a key it did not request.
+ * @param {string} host
+ * @param {boolean} shouldOpenBrowser
+ * @returns {Promise<string>}
  */
 async function authorizeThroughBrowser(host, shouldOpenBrowser) {
   const expectedState = randomBytes(24).toString("base64url");
@@ -163,7 +203,7 @@ async function authorizeThroughBrowser(host, shouldOpenBrowser) {
 
   return await new Promise((resolve, reject) => {
     const listener = createServer((request, response) => {
-      const requested = new URL(request.url, "http://127.0.0.1");
+      const requested = new URL(String(request.url), "http://127.0.0.1");
       if (requested.pathname === "/callback" && request.method === "GET") {
         response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
         response.end(CALLBACK_PAGE);
@@ -175,11 +215,12 @@ async function authorizeThroughBrowser(host, shouldOpenBrowser) {
       }
       let requestBody = "";
       request.setEncoding("utf8");
-      request.on("data", (bodyChunk) => {
+      request.on("data", (/** @type {string} */ bodyChunk) => {
         requestBody += bodyChunk;
         if (requestBody.length > 1024) request.destroy();
       });
       request.on("end", () => {
+        /** @type {unknown} */
         let callback;
         try {
           callback = JSON.parse(requestBody);
@@ -188,13 +229,15 @@ async function authorizeThroughBrowser(host, shouldOpenBrowser) {
           finishFailure(new Error("Authorization callback was malformed."));
           return;
         }
-        if (!callback || typeof callback !== "object" || Array.isArray(callback)) {
+        if (!isNonNullObject(callback) || Array.isArray(callback)) {
           response.writeHead(400).end();
           finishFailure(new Error("Authorization callback was malformed."));
           return;
         }
         if (
+          !("state" in callback) ||
           callback.state !== expectedState ||
+          !("key" in callback) ||
           typeof callback.key !== "string" ||
           !callback.key.startsWith("ak_") ||
           callback.key.length > 512
@@ -214,6 +257,7 @@ async function authorizeThroughBrowser(host, shouldOpenBrowser) {
     );
 
     let settled = false;
+    /** @param {() => void} settlement */
     function settle(settlement) {
       if (settled) return;
       settled = true;
@@ -222,17 +266,23 @@ async function authorizeThroughBrowser(host, shouldOpenBrowser) {
       settlement();
     }
 
+    /** @param {Error} error */
     function finishFailure(error) {
       settle(() => reject(error));
     }
 
+    /** @param {string} apiKey */
     function finishSuccess(apiKey) {
       settle(() => resolve(apiKey));
     }
 
     listener.on("error", finishFailure);
     listener.listen(0, "127.0.0.1", () => {
-      const { port } = listener.address();
+      const listenerAddress = listener.address();
+      if (!listenerAddress || typeof listenerAddress === "string") {
+        throw new Error("The authorization listener has no TCP address.");
+      }
+      const { port } = listenerAddress;
       const approvalUrl = new URL("/cli/authorize", host);
       approvalUrl.searchParams.set("port", String(port));
       approvalUrl.searchParams.set("state", expectedState);
@@ -247,6 +297,10 @@ async function authorizeThroughBrowser(host, shouldOpenBrowser) {
   });
 }
 
+/**
+ * @param {string} host
+ * @param {Pick<CliOptions, "noBrowser">} options
+ */
 async function commandLogin(host, options) {
   if (env.JAVACHAT_API_KEY?.trim()) {
     stderr.write(
@@ -272,6 +326,7 @@ async function commandLogin(host, options) {
   return 0;
 }
 
+/** @param {string} host */
 async function commandLogout(host) {
   if (env.JAVACHAT_API_KEY?.trim()) {
     stderr.write(
@@ -280,11 +335,12 @@ async function commandLogout(host) {
     return 0;
   }
   const allHosts = await readCredentials();
-  if (!allHosts[host]) {
+  const storedCredential = allHosts[host];
+  if (!storedCredential) {
     stderr.write(`No stored credential for ${host}.\n`);
     return 0;
   }
-  await revokeApiKey(host, allHosts[host].apiKey);
+  await revokeApiKey(host, storedCredential.apiKey);
   delete allHosts[host];
   Object.keys(allHosts).length === 0
     ? await rm(credentialsPath(), { force: true })
@@ -293,6 +349,10 @@ async function commandLogout(host) {
   return 0;
 }
 
+/**
+ * @param {string} host
+ * @param {string} apiKey
+ */
 async function revokeApiKey(host, apiKey) {
   const revocationResponse = await fetch(new URL("/api/me/api-key", host), {
     method: "DELETE",
@@ -303,7 +363,11 @@ async function revokeApiKey(host, apiKey) {
   }
 }
 
-/** Confirms a key authenticates, returning the Clerk subject it belongs to. */
+/**
+ * Confirms a key authenticates, returning the Clerk subject it belongs to.
+ * @param {string} host
+ * @param {string} apiKey
+ */
 async function fetchIdentity(host, apiKey) {
   const identityResponse = await fetch(new URL("/api/me", host), {
     headers: { authorization: `Bearer ${apiKey}` },
@@ -311,19 +375,23 @@ async function fetchIdentity(host, apiKey) {
   if (!identityResponse.ok) {
     throw new Error(`Key verification failed: HTTP ${identityResponse.status}`);
   }
+  /** @type {unknown} */
   const identity = await identityResponse.json();
-  if (
-    !identity ||
-    typeof identity !== "object" ||
-    Array.isArray(identity) ||
-    typeof identity.userId !== "string" ||
-    !identity.userId
-  ) {
+  if (!isIdentityReply(identity)) {
     throw new Error("JavaChat returned an invalid authenticated identity.");
   }
   return identity.userId;
 }
 
+/** @typedef {{ userId: string }} IdentityReply */
+
+/** @param {unknown} identity @returns {identity is IdentityReply} */
+function isIdentityReply(identity) {
+  return isNonNullObject(identity) && !Array.isArray(identity) &&
+    "userId" in identity && typeof identity.userId === "string" && identity.userId !== "";
+}
+
+/** @param {string} host */
 async function commandStatus(host) {
   const apiKey = await storedKeyFor(host);
   if (!apiKey) {
@@ -364,6 +432,7 @@ async function resolveNpmInstallTarget() {
   try {
     packageRoot = dirname(dirname(realpathSync(invokedEntrypoint)));
   } catch (entrypointFailure) {
+    if (!(entrypointFailure instanceof Error)) throw entrypointFailure;
     throw new Error(`Could not resolve the installed javachat command: ${entrypointFailure.message}`);
   }
   if (existsSync(join(packageRoot, "package-lock.json")) && existsSync(join(packageRoot, "test"))) {
@@ -383,7 +452,10 @@ async function resolveNpmInstallTarget() {
       projectManifest.dependencies,
       projectManifest.devDependencies,
       projectManifest.optionalDependencies,
-    ].some((dependencyGroup) => Object.hasOwn(dependencyGroup ?? {}, CLI_PACKAGE));
+    ].some(
+      (dependencyGroup) =>
+        isNonNullObject(dependencyGroup) && Object.hasOwn(dependencyGroup, CLI_PACKAGE),
+    );
     if (!declaresJavaChat) {
       throw new Error(
         `The project at ${projectRoot} does not declare ${CLI_PACKAGE}; npm will not be allowed to modify it.`,
@@ -415,14 +487,24 @@ async function resolveNpmInstallTarget() {
   };
 }
 
+/** @typedef {{ dependencies?: unknown, devDependencies?: unknown, optionalDependencies?: unknown }} ProjectManifest */
+
+/** @param {unknown} manifest @returns {manifest is ProjectManifest} */
+function isProjectManifest(manifest) {
+  return isNonNullObject(manifest) && !Array.isArray(manifest);
+}
+
+/** @param {string} projectRoot */
 async function readProjectManifest(projectRoot) {
   try {
+    /** @type {unknown} */
     const projectManifest = JSON.parse(await readFile(join(projectRoot, "package.json"), "utf8"));
-    if (!projectManifest || typeof projectManifest !== "object" || Array.isArray(projectManifest)) {
+    if (!isProjectManifest(projectManifest)) {
       throw new Error("package.json must contain an object");
     }
     return projectManifest;
   } catch (manifestFailure) {
+    if (!(manifestFailure instanceof Error)) throw manifestFailure;
     throw new Error(`Could not read ${join(projectRoot, "package.json")}: ${manifestFailure.message}`);
   }
 }
@@ -433,6 +515,7 @@ async function readProjectManifest(projectRoot) {
  * The server owns the grouping (documentation-set tokens for the core
  * collections, repository URLs for GitHub collections); the terminal's job is
  * only to validate and print that inventory.
+ * @param {string} host
  */
 async function commandList(host) {
   const apiKey = await storedKeyFor(host);
@@ -484,13 +567,23 @@ async function commandList(host) {
   return 0;
 }
 
-/** Validates the server's inventory; external data is untrusted until checked. */
+/** @typedef {{ collection: string, kind: string, name: string, canonicalUrls: string[], ingestedVersions: string[], chunks: number }} KnowledgeGroup */
+/** @typedef {{ groups: KnowledgeGroup[], totalChunks: number }} KnowledgeInventoryReply */
+
+/**
+ * Validates the server's inventory; external data is untrusted until checked.
+ * @param {unknown} rawKnowledgeInventory
+ * @param {string} host
+ * @returns {KnowledgeInventoryReply}
+ */
 function parseKnowledgeInventory(rawKnowledgeInventory, host) {
   if (
-    !rawKnowledgeInventory ||
-    typeof rawKnowledgeInventory !== "object" ||
+    !isNonNullObject(rawKnowledgeInventory) ||
     Array.isArray(rawKnowledgeInventory) ||
-    !Array.isArray(rawKnowledgeInventory.groups) ||
+    !("groups" in rawKnowledgeInventory) ||
+    !isUnknownArray(rawKnowledgeInventory.groups) ||
+    !("totalChunks" in rawKnowledgeInventory) ||
+    typeof rawKnowledgeInventory.totalChunks !== "number" ||
     !Number.isSafeInteger(rawKnowledgeInventory.totalChunks) ||
     rawKnowledgeInventory.totalChunks < 0
   ) {
@@ -498,21 +591,27 @@ function parseKnowledgeInventory(rawKnowledgeInventory, host) {
   }
   const groups = rawKnowledgeInventory.groups.map((rawKnowledgeGroup) => {
     if (
-      !rawKnowledgeGroup ||
-      typeof rawKnowledgeGroup !== "object" ||
+      !isNonNullObject(rawKnowledgeGroup) ||
       Array.isArray(rawKnowledgeGroup) ||
+      !("collection" in rawKnowledgeGroup) ||
       typeof rawKnowledgeGroup.collection !== "string" ||
       !rawKnowledgeGroup.collection ||
+      !("kind" in rawKnowledgeGroup) ||
       typeof rawKnowledgeGroup.kind !== "string" ||
       !rawKnowledgeGroup.kind ||
+      !("name" in rawKnowledgeGroup) ||
       typeof rawKnowledgeGroup.name !== "string" ||
       !rawKnowledgeGroup.name ||
-      !Array.isArray(rawKnowledgeGroup.canonicalUrls) ||
+      !("canonicalUrls" in rawKnowledgeGroup) ||
+      !isUnknownArray(rawKnowledgeGroup.canonicalUrls) ||
       rawKnowledgeGroup.canonicalUrls.length === 0 ||
-      !Array.isArray(rawKnowledgeGroup.ingestedVersions) ||
-      rawKnowledgeGroup.ingestedVersions.some(
-        (ingestedVersion) => typeof ingestedVersion !== "string" || !ingestedVersion,
+      !("ingestedVersions" in rawKnowledgeGroup) ||
+      !isUnknownArray(rawKnowledgeGroup.ingestedVersions) ||
+      !rawKnowledgeGroup.ingestedVersions.every(
+        /** @returns {ingestedVersion is string} */
+        (ingestedVersion) => typeof ingestedVersion === "string" && ingestedVersion !== "",
       ) ||
+      !("chunks" in rawKnowledgeGroup) ||
       typeof rawKnowledgeGroup.chunks !== "number" ||
       !Number.isSafeInteger(rawKnowledgeGroup.chunks) ||
       rawKnowledgeGroup.chunks < 0
@@ -546,16 +645,11 @@ function parseKnowledgeInventory(rawKnowledgeInventory, host) {
 }
 
 /**
- * Streams one answer, printing text as it arrives and citations at the end.
- *
- * Parses SSE by hand rather than pulling a dependency: the server emits a small
- * fixed set of event names and this keeps the CLI installable with no tree.
- */
-/**
  * Renders one enrichment marker as a titled terminal block.
  *
  * An unrecognised token is returned untouched: inventing a heading for markup
  * this client does not understand would misrepresent the answer.
+ * @param {string} markerBody
  */
 function renderEnrichmentMarker(markerBody) {
   const separatorIndex = markerBody.indexOf(":");
@@ -578,7 +672,10 @@ function renderEnrichmentMarker(markerBody) {
 function createEnrichmentMarkerRenderer() {
   let heldText = "";
   return {
-    /** Returns the text that is safe to print now. */
+    /**
+     * Returns the text that is safe to print now.
+     * @param {string} streamedText
+     */
     push(streamedText) {
       heldText += streamedText;
       let printable = "";
@@ -615,14 +712,46 @@ function createEnrichmentMarkerRenderer() {
   };
 }
 
+/** @typedef {{ text?: unknown }} AnswerReply */
+/** @typedef {{ message?: unknown, details?: unknown }} StreamNoticeReply */
+/** @typedef {{ title?: unknown, url?: unknown }} CitationReply */
+
+// Keep the existing display coercions for malformed fields; the reply only
+// guarantees which fields the CLI may read, not that their values are strings.
+/** @param {unknown} answer @returns {AnswerReply} */
+function parseAnswerReply(answer) {
+  if (answer === null) throw new Error("The JSON payload is missing for field text.");
+  return isNonNullObject(answer) && "text" in answer ? answer : {};
+}
+
+/** @param {unknown} notice @returns {StreamNoticeReply} */
+function parseStreamNoticeReply(notice) {
+  if (notice === null) throw new Error("The JSON payload is missing for field message.");
+  return isNonNullObject(notice) && ("message" in notice || "details" in notice) ? notice : {};
+}
+
+/** @param {unknown} citation @returns {CitationReply | null} */
+function parseCitationReply(citation) {
+  if (citation === null) return null;
+  return isNonNullObject(citation) && ("title" in citation || "url" in citation) ? citation : {};
+}
+
+/**
+ * Streams one answer, printing text as it arrives and citations at the end.
+ * @param {string} host
+ * @param {string} question
+ * @param {Pick<CliOptions, "newSession" | "verbose">} options
+ */
 async function commandAsk(host, question, options) {
   const environmentApiKey = env.JAVACHAT_API_KEY?.trim();
+  /** @type {StoredCredentials} */
   const allHosts = environmentApiKey ? {} : await readCredentials();
-  const apiKey = environmentApiKey || allHosts[host]?.apiKey;
+  const storedCredential = allHosts[host];
+  const apiKey = environmentApiKey || storedCredential?.apiKey;
   if (!apiKey) {
     throw new Error(`Not signed in to ${host}. Run "javachat auth login" first.`);
   }
-  const storedSessionId = allHosts[host]?.sessionId;
+  const storedSessionId = storedCredential?.sessionId;
   const sessionId =
     options.newSession || environmentApiKey
       ? `chat-${randomUUID()}`
@@ -656,27 +785,33 @@ async function commandAsk(host, question, options) {
     );
   }
 
+  /** @type {(CitationReply | null)[]} */
   const citations = [];
   const markerRenderer = createEnrichmentMarkerRenderer();
   let sawText = false;
+  /** @type {StreamNoticeReply | null} */
   let streamFailure = null;
 
   for await (const sseEvent of readServerSentEvents(streamResponse.body)) {
     if (sseEvent.event === "text") {
-      stdout.write(
-        stripVTControlCharacters(markerRenderer.push(JSON.parse(sseEvent.data).text ?? "")),
-      );
+      const answer = parseAnswerReply(JSON.parse(sseEvent.data));
+      stdout.write(stripVTControlCharacters(markerRenderer.push(String(answer.text ?? ""))));
       sawText = true;
     } else if (sseEvent.event === "citation") {
-      citations.push(
-        ...JSON.parse(sseEvent.data).slice(0, CITATION_DISPLAY_LIMIT - citations.length),
-      );
+      /** @type {unknown} */
+      const citationPayload = JSON.parse(sseEvent.data);
+      if (typeof citationPayload !== "string" && !isUnknownArray(citationPayload)) {
+        throw new Error("The citation event must contain an array or a string.");
+      }
+      const selectedCitations = citationPayload.slice(0, CITATION_DISPLAY_LIMIT - citations.length);
+      citations.push(...Array.from(selectedCitations, parseCitationReply));
     } else if (sseEvent.event === "status" && options.verbose) {
-      stderr.write(
-        `  · ${stripVTControlCharacters(String(JSON.parse(sseEvent.data).message ?? ""))}\n`,
-      );
+      const status = parseStreamNoticeReply(JSON.parse(sseEvent.data));
+      stderr.write(`  · ${stripVTControlCharacters(String(status.message ?? ""))}\n`);
     } else if (sseEvent.event === "error") {
-      streamFailure = JSON.parse(sseEvent.data);
+      /** @type {unknown} */
+      const failure = JSON.parse(sseEvent.data);
+      streamFailure = failure ? parseStreamNoticeReply(failure) : null;
     }
   }
 
@@ -695,20 +830,24 @@ async function commandAsk(host, question, options) {
   if (citations.length > 0) {
     stdout.write("\nSources:\n");
     for (const citation of citations.slice(0, CITATION_DISPLAY_LIMIT)) {
+      if (citation === null) throw new Error("The JSON payload is missing for field title.");
       stdout.write(
         `  ${stripVTControlCharacters(String(citation.title || citation.url || ""))}\n  ${stripVTControlCharacters(String(citation.url ?? ""))}\n`,
       );
     }
   }
 
-  if (!options.newSession && !environmentApiKey && !storedSessionId) {
-    allHosts[host] = { ...(allHosts[host] ?? {}), sessionId };
+  if (!options.newSession && !environmentApiKey && storedCredential && !storedSessionId) {
+    allHosts[host] = { ...storedCredential, sessionId };
     await writeCredentials(allHosts);
   }
   return 0;
 }
 
-/** Yields decoded {event, data} frames, tolerating heartbeat comment lines. */
+/**
+ * Yields decoded {event, data} frames, tolerating heartbeat comment lines.
+ * @param {AsyncIterable<Uint8Array>} body
+ */
 async function* readServerSentEvents(body) {
   const decoder = new TextDecoder();
   let buffered = "";
@@ -725,6 +864,7 @@ async function* readServerSentEvents(body) {
   }
 }
 
+/** @param {string} frame */
 function decodeFrame(frame) {
   let eventName = "message";
   const dataLines = [];
@@ -767,6 +907,9 @@ const AUTH_COMMANDS = new Map([
   ["status", commandStatus],
 ]);
 
+/** @typedef {ReturnType<typeof parseArguments>["options"]} CliOptions */
+
+/** @param {string[]} rawArguments */
 function parseArguments(rawArguments) {
   const options = {
     verbose: false,
@@ -778,8 +921,8 @@ function parseArguments(rawArguments) {
   let host = env.JAVACHAT_HOST?.trim() || DEFAULT_HOST;
   let hostOptionProvided = false;
   const positional = [];
-  for (let index = 0; index < rawArguments.length; index += 1) {
-    const argument = rawArguments[index];
+  const argumentsWithPositions = rawArguments.entries();
+  for (const [index, argument] of argumentsWithPositions) {
     if (argument === "--") {
       positional.push(...rawArguments.slice(index + 1));
       break;
@@ -791,7 +934,7 @@ function parseArguments(rawArguments) {
       }
       host = hostValue;
       hostOptionProvided = true;
-      index += 1;
+      argumentsWithPositions.next();
     } else if (argument === "--verbose" || argument === "-v") options.verbose = true;
     else if (argument === "--new") options.newSession = true;
     else if (argument === "--no-browser") options.noBrowser = true;
@@ -874,7 +1017,8 @@ async function main() {
 
 main()
   .then((exitCode) => exit(exitCode))
-  .catch((failure) => {
-    stderr.write(`javachat: ${stripVTControlCharacters(String(failure.message ?? failure))}\n`);
+  .catch((/** @type {unknown} */ failure) => {
+    const failureMessage = failure instanceof Error ? failure.message : failure;
+    stderr.write(`javachat: ${stripVTControlCharacters(String(failureMessage))}\n`);
     exit(1);
   });

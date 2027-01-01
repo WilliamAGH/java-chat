@@ -7,13 +7,25 @@
     "resolveJsonModule": true,
     "allowJs": true,
     "checkJs": true,
+    "noEmit": true,
     "isolatedModules": true,
     "moduleDetection": "force",
+    "rootDir": "..",
     "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
-    "types": ["svelte"]
+    "types": ["svelte", "node"]
   },
-  "include": ["src/**/*.ts", "src/**/*.svelte"]
+  "include": [
+    "src/**/*",
+    "*.ts",
+    "e2e/**/*.ts",
+    "public/theme-boot.js",
+    "../src/test/resources/static/assets/application-a1b2c3d4.js"
+  ]
 }

@@ -1,0 +1,8 @@
+{
+  // The command line tool is plain JavaScript that Node runs as published. This file only checks it; the package does not ship it.
+  "extends": "../frontend/tsconfig.scripts.json",
+  "compilerOptions": {
+    "typeRoots": ["../frontend/node_modules/@types"]
+  },
+  "include": ["bin/**/*", "test/**/*"]
+}

@@ -14,3 +14,6 @@ interface JavaChatNativeOAuth {
 interface Window {
   readonly javaChatNativeOAuth?: JavaChatNativeOAuth;
 }
+
+// Only the static asset used by the backend cache test defines this global.
+declare var javaChatCacheFixture: boolean | undefined;

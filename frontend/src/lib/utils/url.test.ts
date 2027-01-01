@@ -140,7 +140,7 @@ describe("deduplicateCitations", () => {
       { url: "https://a.com", title: "Second" },
     ];
     const deduplicatedCitations = deduplicateCitations(citations);
-    expect(deduplicatedCitations[0].title).toBe("First");
+    expect(deduplicatedCitations[0]?.title).toBe("First");
   });
 
   it("preserves case-sensitive and encoded anchors while collapsing matching identities", () => {

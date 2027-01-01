@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { streamSseMock, streamSseGetMock } = vi.hoisted(() => {
-  return { streamSseMock: vi.fn(), streamSseGetMock: vi.fn() };
+  return {
+    streamSseMock: vi.fn<typeof import("./sse").streamSse>(),
+    streamSseGetMock: vi.fn<typeof import("./sse").streamSseGet>(),
+  };
 });
 
 vi.mock("./sse", () => {
@@ -13,6 +16,8 @@ import {
   fetchTOC,
   streamGuidedChat,
   streamLessonContent,
+  type GuidedLessonContentCallbacks,
+  type GuidedStreamCallbacks,
 } from "./guided";
 
 describe("streamGuidedChat", () => {
@@ -36,7 +41,7 @@ describe("streamGuidedChat", () => {
     };
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue(
+      vi.fn<typeof fetch>().mockResolvedValue(
         new Response(JSON.stringify([guidedLesson]), {
           status: 200,
           statusText: "OK",
@@ -50,7 +55,7 @@ describe("streamGuidedChat", () => {
   it("rejects guided lessons that omit their official source scope", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue(
+      vi.fn<typeof fetch>().mockResolvedValue(
         new Response(
           JSON.stringify([
             {
@@ -70,7 +75,7 @@ describe("streamGuidedChat", () => {
 
   it("forwards the caller-owned cancellation signal to guided citation fetches", async () => {
     const citationAbortController = new AbortController();
-    const fetchMock = vi.fn().mockResolvedValue(
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       new Response(JSON.stringify([{ url: "https://example.com/source", title: "Source" }]), {
         status: 200,
         statusText: "OK",
@@ -101,10 +106,10 @@ describe("streamGuidedChat", () => {
       throw streamFailure;
     });
 
-    const onChunk = vi.fn();
-    const onStatus = vi.fn();
-    const onError = vi.fn();
-    const onCitations = vi.fn();
+    const onChunk = vi.fn<GuidedStreamCallbacks["onChunk"]>();
+    const onStatus = vi.fn<NonNullable<GuidedStreamCallbacks["onStatus"]>>();
+    const onError = vi.fn<NonNullable<GuidedStreamCallbacks["onError"]>>();
+    const onCitations = vi.fn<NonNullable<GuidedStreamCallbacks["onCitations"]>>();
     const streamAbortController = new AbortController();
 
     await expect(
@@ -141,10 +146,10 @@ describe("streamGuidedChat", () => {
       throw new Error("429 rate limit exceeded");
     });
 
-    const onChunk = vi.fn();
-    const onStatus = vi.fn();
-    const onError = vi.fn();
-    const onCitations = vi.fn();
+    const onChunk = vi.fn<GuidedStreamCallbacks["onChunk"]>();
+    const onStatus = vi.fn<NonNullable<GuidedStreamCallbacks["onStatus"]>>();
+    const onError = vi.fn<NonNullable<GuidedStreamCallbacks["onError"]>>();
+    const onCitations = vi.fn<NonNullable<GuidedStreamCallbacks["onCitations"]>>();
 
     await expect(
       streamGuidedChat("guided-session-2", "intro", "Teach me streams", {
@@ -161,9 +166,7 @@ describe("streamGuidedChat", () => {
         message: "Temporary stream issue detected",
       }),
     );
-    const [firstOnErrorCall] = onError.mock.calls;
-    expect(firstOnErrorCall).toBeDefined();
-    expect(firstOnErrorCall[0]).toEqual({ message: "429 rate limit exceeded" });
+    expect(onError).toHaveBeenNthCalledWith(1, { message: "429 rate limit exceeded" });
   });
 
   it("forwards a terminal non-retryable provider failure without replaying the POST", async () => {
@@ -179,10 +182,10 @@ describe("streamGuidedChat", () => {
       throw new Error(streamError.message);
     });
 
-    const onChunk = vi.fn();
-    const onStatus = vi.fn();
-    const onError = vi.fn();
-    const onCitations = vi.fn();
+    const onChunk = vi.fn<GuidedStreamCallbacks["onChunk"]>();
+    const onStatus = vi.fn<NonNullable<GuidedStreamCallbacks["onStatus"]>>();
+    const onError = vi.fn<NonNullable<GuidedStreamCallbacks["onError"]>>();
+    const onCitations = vi.fn<NonNullable<GuidedStreamCallbacks["onCitations"]>>();
 
     await expect(
       streamGuidedChat("guided-session-3", "intro", "Teach me streams", {
@@ -203,10 +206,10 @@ describe("streamGuidedChat", () => {
     streamSseMock.mockImplementationOnce(async (_url, _body, callbacks) => {
       callbacks.onProvider?.(selectedProvider);
     });
-    const onProvider = vi.fn();
+    const onProvider = vi.fn<NonNullable<GuidedStreamCallbacks["onProvider"]>>();
 
     await streamGuidedChat("session-provider", "records", "Explain records", {
-      onChunk: vi.fn(),
+      onChunk: vi.fn<GuidedStreamCallbacks["onChunk"]>(),
       onProvider,
     });
 
@@ -219,9 +222,9 @@ describe("streamGuidedChat", () => {
       callbacks.onText("# Lesson");
     });
 
-    const onChunk = vi.fn();
-    const onStatus = vi.fn();
-    const onError = vi.fn();
+    const onChunk = vi.fn<GuidedLessonContentCallbacks["onChunk"]>();
+    const onStatus = vi.fn<NonNullable<GuidedLessonContentCallbacks["onStatus"]>>();
+    const onError = vi.fn<NonNullable<GuidedLessonContentCallbacks["onError"]>>();
 
     await expect(
       streamLessonContent("intro", {
@@ -231,10 +234,11 @@ describe("streamGuidedChat", () => {
       }),
     ).resolves.toBeUndefined();
 
+    const textCallbackMatcher: unknown = expect.any(Function);
     expect(streamSseGetMock).toHaveBeenCalledWith(
       "/api/guided/content/stream?slug=intro",
       expect.objectContaining({
-        onText: expect.any(Function),
+        onText: textCallbackMatcher,
         onStatus,
         onError,
       }),

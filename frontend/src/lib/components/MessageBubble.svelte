@@ -8,7 +8,7 @@
     index: number
     isStreaming?: boolean
     /** Re-runs the question behind a failed, retryable assistant message. */
-    onRetry?: (message: ChatMessage) => void
+    onRetry?: ((message: ChatMessage) => void) | undefined
   }
 
   let { message, index, isStreaming = false, onRetry }: Props = $props()

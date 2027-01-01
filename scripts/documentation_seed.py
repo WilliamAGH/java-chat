@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Builds deterministic documentation seeds from structured discovery files."""
 
 from __future__ import annotations
@@ -12,7 +11,6 @@ import re
 import sys
 import urllib.parse
 import xml.etree.ElementTree as element_tree
-
 
 SUPPORTED_SEED_DOCUMENT_TYPES = ("xml-sitemap", "html-links")
 REMOTE_URL_MINIMUM_PORT = 1
@@ -31,10 +29,10 @@ class DocumentationLinkParser(html.parser.HTMLParser):
         super().__init__(convert_charrefs=True)
         self.discovered_urls: list[str] = []
 
-    def handle_starttag(self, tag: str, attributes: list[tuple[str, str | None]]) -> None:
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag.casefold() != "a":
             return
-        for attribute_name, attribute_text in attributes:
+        for attribute_name, attribute_text in attrs:
             if attribute_name.casefold() == "href" and attribute_text is not None:
                 self.discovered_urls.append(attribute_text)
 
@@ -48,7 +46,7 @@ class DocumentationIdentityParser(html.parser.HTMLParser):
         self.visible_text_segments: list[str] = []
         self.hidden_element_depth = 0
 
-    def handle_starttag(self, tag: str, attributes: list[tuple[str, str | None]]) -> None:
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         normalized_tag = tag.casefold()
         if normalized_tag in ("script", "style"):
             self.hidden_element_depth += 1
@@ -56,7 +54,7 @@ class DocumentationIdentityParser(html.parser.HTMLParser):
             return
         normalized_attributes = {
             attribute_name.casefold(): attribute_text
-            for attribute_name, attribute_text in attributes
+            for attribute_name, attribute_text in attrs
             if attribute_text is not None
         }
         if normalized_attributes.get("name", "").casefold() == "version":
@@ -68,9 +66,9 @@ class DocumentationIdentityParser(html.parser.HTMLParser):
         if tag.casefold() in ("script", "style") and self.hidden_element_depth > 0:
             self.hidden_element_depth -= 1
 
-    def handle_data(self, text: str) -> None:
-        if self.hidden_element_depth == 0 and text.strip():
-            self.visible_text_segments.append(text.strip())
+    def handle_data(self, data: str) -> None:
+        if self.hidden_element_depth == 0 and data.strip():
+            self.visible_text_segments.append(data.strip())
 
 
 class ArticleVisibleTextParser(html.parser.HTMLParser):
@@ -82,7 +80,7 @@ class ArticleVisibleTextParser(html.parser.HTMLParser):
         self.hidden_element_depth = 0
         self.visible_text_segments: list[str] = []
 
-    def handle_starttag(self, tag: str, _attributes: list[tuple[str, str | None]]) -> None:
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         normalized_tag = tag.casefold()
         if normalized_tag == "article":
             self.article_depth += 1
@@ -96,9 +94,9 @@ class ArticleVisibleTextParser(html.parser.HTMLParser):
         elif normalized_tag == "article" and self.article_depth > 0:
             self.article_depth -= 1
 
-    def handle_data(self, text: str) -> None:
-        if self.article_depth > 0 and self.hidden_element_depth == 0 and text.strip():
-            self.visible_text_segments.append(text.strip())
+    def handle_data(self, data: str) -> None:
+        if self.article_depth > 0 and self.hidden_element_depth == 0 and data.strip():
+            self.visible_text_segments.append(data.strip())
 
 
 def read_documentation_identity(documentation_page: pathlib.Path) -> DocumentationIdentityParser:
@@ -137,7 +135,7 @@ def read_xml_sitemap_urls(discovery_file: pathlib.Path) -> list[str]:
     sitemap_root = element_tree.fromstring(sitemap_xml_bytes, parser=sitemap_parser)
     discovered_urls: list[str] = []
     for location_element in sitemap_root.iter():
-        element_name = location_element.tag.rsplit("}", 1)[-1] if isinstance(location_element.tag, str) else ""
+        element_name = location_element.tag.rsplit("}", 1)[-1]
         if element_name == "loc" and location_element.text is not None:
             discovered_urls.append(location_element.text.strip())
     return discovered_urls
@@ -336,13 +334,19 @@ def build_seed_urls(
     return sorted(seed_urls)
 
 
+class _RemoteUrlArguments(argparse.Namespace):
+    remote_url: str
+    allow_http: bool
+    require_trailing_slash: bool
+
+
 def validate_remote_url_command(command_arguments: list[str]) -> int:
     """Validates one remote URL for shell consumers without duplicating URL grammar."""
     validation_parser = argparse.ArgumentParser()
     validation_parser.add_argument("remote_url")
     validation_parser.add_argument("--allow-http", action="store_true")
     validation_parser.add_argument("--require-trailing-slash", action="store_true")
-    validation_arguments = validation_parser.parse_args(command_arguments)
+    validation_arguments = validation_parser.parse_args(command_arguments, namespace=_RemoteUrlArguments())
     require_remote_url(
         validation_arguments.remote_url,
         allow_http=validation_arguments.allow_http,
@@ -351,16 +355,28 @@ def validate_remote_url_command(command_arguments: list[str]) -> int:
     return 0
 
 
+class _MirrorPathArguments(argparse.Namespace):
+    seed_url: str
+    cut_directories: int
+
+
 def project_mirror_path_command(command_arguments: list[str]) -> int:
     """Projects one canonical seed URL onto its GNU Wget mirror path."""
     projection_parser = argparse.ArgumentParser()
     projection_parser.add_argument("seed_url")
     projection_parser.add_argument("cut_directories", type=int)
-    projection_arguments = projection_parser.parse_args(command_arguments)
+    projection_arguments = projection_parser.parse_args(command_arguments, namespace=_MirrorPathArguments())
     if projection_arguments.cut_directories < 0:
         projection_parser.error("cut_directories cannot be negative")
     print(seed_url_to_mirror_path(projection_arguments.seed_url, projection_arguments.cut_directories))
     return 0
+
+
+class _MirrorPathsFileArguments(argparse.Namespace):
+    input: pathlib.Path
+    output: pathlib.Path
+    required_prefix: str
+    cut_directories: int
 
 
 def project_mirror_paths_file_command(command_arguments: list[str]) -> int:
@@ -370,7 +386,7 @@ def project_mirror_paths_file_command(command_arguments: list[str]) -> int:
     projection_parser.add_argument("--output", required=True, type=pathlib.Path)
     projection_parser.add_argument("--required-prefix", required=True)
     projection_parser.add_argument("--cut-directories", required=True, type=int)
-    projection_arguments = projection_parser.parse_args(command_arguments)
+    projection_arguments = projection_parser.parse_args(command_arguments, namespace=_MirrorPathsFileArguments())
     if projection_arguments.cut_directories < 0:
         projection_parser.error("--cut-directories cannot be negative")
     require_remote_url(
@@ -396,6 +412,13 @@ def project_mirror_paths_file_command(command_arguments: list[str]) -> int:
     return 0
 
 
+class _PublishedIdentityArguments(argparse.Namespace):
+    root: pathlib.Path
+    required_page: pathlib.PurePosixPath | None
+    required_text: str | None
+    expected_meta_version: str | None
+
+
 def validate_published_identity_command(command_arguments: list[str]) -> int:
     """Rejects a staged mirror unless its structured identity matches the pinned release."""
     identity_parser = argparse.ArgumentParser()
@@ -403,14 +426,12 @@ def validate_published_identity_command(command_arguments: list[str]) -> int:
     identity_parser.add_argument("--required-page", type=pathlib.PurePosixPath)
     identity_parser.add_argument("--required-text")
     identity_parser.add_argument("--expected-meta-version")
-    identity_arguments = identity_parser.parse_args(command_arguments)
+    identity_arguments = identity_parser.parse_args(command_arguments, namespace=_PublishedIdentityArguments())
     documentation_root = identity_arguments.root.resolve(strict=True)
     if not documentation_root.is_dir():
         raise ValueError(f"Documentation identity root is not a directory: {documentation_root}")
 
-    if (identity_arguments.required_page is None) != (identity_arguments.required_text is None):
-        raise ValueError("--required-page and --required-text must be supplied together")
-    if identity_arguments.required_page is not None:
+    if identity_arguments.required_page is not None and identity_arguments.required_text is not None:
         required_page_parts = identity_arguments.required_page.parts
         if (
             identity_arguments.required_page.is_absolute()
@@ -427,6 +448,8 @@ def validate_published_identity_command(command_arguments: list[str]) -> int:
             raise ValueError(
                 f"Required publication identity text is absent from {identity_arguments.required_page}"
             )
+    elif identity_arguments.required_page is not None or identity_arguments.required_text is not None:
+        raise ValueError("--required-page and --required-text must be supplied together")
 
     if identity_arguments.expected_meta_version is not None:
         declared_versions: set[str] = set()
@@ -443,13 +466,19 @@ def validate_published_identity_command(command_arguments: list[str]) -> int:
     return 0
 
 
+class _PlainTextHtmlArguments(argparse.Namespace):
+    input: pathlib.Path
+    output: pathlib.Path
+    title: str
+
+
 def wrap_plain_text_html_command(command_arguments: list[str]) -> int:
     """Encodes one bounded UTF-8 text reference as citation-ready HTML without parsing it."""
     wrapping_parser = argparse.ArgumentParser()
     wrapping_parser.add_argument("--input", required=True, type=pathlib.Path)
     wrapping_parser.add_argument("--output", required=True, type=pathlib.Path)
     wrapping_parser.add_argument("--title", required=True)
-    wrapping_arguments = wrapping_parser.parse_args(command_arguments)
+    wrapping_arguments = wrapping_parser.parse_args(command_arguments, namespace=_PlainTextHtmlArguments())
 
     if wrapping_arguments.input.stat().st_size > MAXIMUM_PLAIN_TEXT_DOCUMENT_BYTES:
         raise ValueError(
@@ -469,12 +498,17 @@ def wrap_plain_text_html_command(command_arguments: list[str]) -> int:
     return 0
 
 
+class _RegexMatchArguments(argparse.Namespace):
+    regex: str
+    candidate: str
+
+
 def matches_regex_command(command_arguments: list[str]) -> int:
     """Reports whether one candidate string matches a Python regular expression."""
     matching_parser = argparse.ArgumentParser()
     matching_parser.add_argument("--regex", required=True)
     matching_parser.add_argument("--candidate", required=True)
-    matching_arguments = matching_parser.parse_args(command_arguments)
+    matching_arguments = matching_parser.parse_args(command_arguments, namespace=_RegexMatchArguments())
     try:
         compiled_documentation_regex = re.compile(matching_arguments.regex)
     except re.error as invalid_documentation_regex:
@@ -486,12 +520,17 @@ def matches_regex_command(command_arguments: list[str]) -> int:
     return 0 if compiled_documentation_regex.search(matching_arguments.candidate) is not None else 1
 
 
+class _SitemapIndexArguments(argparse.Namespace):
+    input: pathlib.Path
+    expected_sitemap_url: str
+
+
 def validate_sitemap_index_command(command_arguments: list[str]) -> int:
     """Requires a sitemap index to declare exactly the shard this fetcher currently supports."""
     sitemap_index_parser = argparse.ArgumentParser()
     sitemap_index_parser.add_argument("--input", required=True, type=pathlib.Path)
     sitemap_index_parser.add_argument("--expected-sitemap-url", required=True)
-    sitemap_index_arguments = sitemap_index_parser.parse_args(command_arguments)
+    sitemap_index_arguments = sitemap_index_parser.parse_args(command_arguments, namespace=_SitemapIndexArguments())
     require_remote_url(
         sitemap_index_arguments.expected_sitemap_url,
         allow_http=False,
@@ -506,11 +545,15 @@ def validate_sitemap_index_command(command_arguments: list[str]) -> int:
     return 0
 
 
+class _ArticleTextArguments(argparse.Namespace):
+    input: pathlib.Path
+
+
 def extract_article_text_command(command_arguments: list[str]) -> int:
     """Prints normalized visible text from one HTML article element."""
     extraction_parser = argparse.ArgumentParser()
     extraction_parser.add_argument("--input", required=True, type=pathlib.Path)
-    extraction_arguments = extraction_parser.parse_args(command_arguments)
+    extraction_arguments = extraction_parser.parse_args(command_arguments, namespace=_ArticleTextArguments())
     article_text_parser = ArticleVisibleTextParser()
     article_text_parser.feed(extraction_arguments.input.read_text(encoding="utf-8"))
     article_text_parser.close()
@@ -518,6 +561,19 @@ def extract_article_text_command(command_arguments: list[str]) -> int:
         raise ValueError("HTML document contains no visible article content")
     print(" ".join(" ".join(article_text_parser.visible_text_segments).split()))
     return 0
+
+
+class _DocumentationSeedArguments(argparse.Namespace):
+    document_type: str
+    input: pathlib.Path
+    discovery_url: str
+    source_prefix: str
+    canonical_prefix: str
+    reject_regex: str
+    output: pathlib.Path
+    mirror_path_output: pathlib.Path
+    cut_directories: int
+    canonicalize_extensionless_directory_urls: bool
 
 
 def main() -> int:
@@ -548,7 +604,7 @@ def main() -> int:
     argument_parser.add_argument("--mirror-path-output", required=True, type=pathlib.Path)
     argument_parser.add_argument("--cut-directories", required=True, type=int)
     argument_parser.add_argument("--canonicalize-extensionless-directory-urls", action="store_true")
-    parsed_arguments = argument_parser.parse_args()
+    parsed_arguments = argument_parser.parse_args(namespace=_DocumentationSeedArguments())
     if parsed_arguments.cut_directories < 0:
         argument_parser.error("--cut-directories cannot be negative")
 

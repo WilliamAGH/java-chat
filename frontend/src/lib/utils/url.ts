@@ -133,8 +133,9 @@ export function getDisplaySource(url: string | undefined | null): string {
 
   // PDF filenames - extract and clean the filename
   if (citationPathname?.toLowerCase().endsWith(PDF_EXTENSION)) {
-    const segments = citationPathname.split(LOCAL_PATH_PREFIX);
-    const filename = segments[segments.length - 1];
+    const filename = citationPathname.slice(
+      citationPathname.lastIndexOf(LOCAL_PATH_PREFIX) + LOCAL_PATH_PREFIX.length,
+    );
     let decodedFilename: string;
     try {
       decodedFilename = decodeURIComponent(filename);
@@ -208,7 +209,7 @@ export function citationUrlIdentity(baseUrl: string | undefined | null, anchor?:
 /** Constraint for objects with a URL property (used in deduplication). */
 interface HasUrl {
   url?: string | null;
-  anchor?: string;
+  anchor?: string | undefined;
 }
 
 /**

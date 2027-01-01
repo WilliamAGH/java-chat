@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Verifies security boundaries owned by the structured documentation seed reader."""
 
 from __future__ import annotations
@@ -8,6 +7,7 @@ import pathlib
 import sys
 import tempfile
 import unittest
+from typing import TYPE_CHECKING
 from unittest import mock
 
 DOCUMENTATION_SEED_SCRIPT_DIRECTORY = pathlib.Path(__file__).resolve().parent
@@ -20,22 +20,25 @@ INVALID_REMOTE_URLS_FIXTURE_PATH = (
     / "invalid-remote-urls.txt"
 )
 
-DOCUMENTATION_SEED_SPECIFICATION = importlib.util.spec_from_file_location(
-    "documentation_seed", DOCUMENTATION_SEED_SCRIPT_PATH
-)
-if DOCUMENTATION_SEED_SPECIFICATION is None or DOCUMENTATION_SEED_SPECIFICATION.loader is None:
-    raise ImportError(f"Cannot load documentation seed script: {DOCUMENTATION_SEED_SCRIPT_PATH}")
-documentation_seed = importlib.util.module_from_spec(DOCUMENTATION_SEED_SPECIFICATION)
-DOCUMENTATION_SEED_SPECIFICATION.loader.exec_module(documentation_seed)
+if TYPE_CHECKING:
+    from . import documentation_seed, javadoc_seed
+else:
+    DOCUMENTATION_SEED_SPECIFICATION = importlib.util.spec_from_file_location(
+        "documentation_seed", DOCUMENTATION_SEED_SCRIPT_PATH
+    )
+    if DOCUMENTATION_SEED_SPECIFICATION is None or DOCUMENTATION_SEED_SPECIFICATION.loader is None:
+        raise ImportError(f"Cannot load documentation seed script: {DOCUMENTATION_SEED_SCRIPT_PATH}")
+    documentation_seed = importlib.util.module_from_spec(DOCUMENTATION_SEED_SPECIFICATION)
+    DOCUMENTATION_SEED_SPECIFICATION.loader.exec_module(documentation_seed)
 
-JAVADOC_SEED_SPECIFICATION = importlib.util.spec_from_file_location(
-    "javadoc_seed", JAVADOC_SEED_SCRIPT_PATH
-)
-if JAVADOC_SEED_SPECIFICATION is None or JAVADOC_SEED_SPECIFICATION.loader is None:
-    raise ImportError(f"Cannot load Javadoc seed script: {JAVADOC_SEED_SCRIPT_PATH}")
-javadoc_seed = importlib.util.module_from_spec(JAVADOC_SEED_SPECIFICATION)
-sys.modules[JAVADOC_SEED_SPECIFICATION.name] = javadoc_seed
-JAVADOC_SEED_SPECIFICATION.loader.exec_module(javadoc_seed)
+    JAVADOC_SEED_SPECIFICATION = importlib.util.spec_from_file_location(
+        "javadoc_seed", JAVADOC_SEED_SCRIPT_PATH
+    )
+    if JAVADOC_SEED_SPECIFICATION is None or JAVADOC_SEED_SPECIFICATION.loader is None:
+        raise ImportError(f"Cannot load Javadoc seed script: {JAVADOC_SEED_SCRIPT_PATH}")
+    javadoc_seed = importlib.util.module_from_spec(JAVADOC_SEED_SPECIFICATION)
+    sys.modules[JAVADOC_SEED_SPECIFICATION.name] = javadoc_seed
+    JAVADOC_SEED_SPECIFICATION.loader.exec_module(javadoc_seed)
 
 
 class DocumentationSeedSecurityTest(unittest.TestCase):
@@ -45,13 +48,12 @@ class DocumentationSeedSecurityTest(unittest.TestCase):
         invalid_remote_urls = INVALID_REMOTE_URLS_FIXTURE_PATH.read_text(encoding="utf-8").splitlines()
 
         for invalid_remote_url in invalid_remote_urls:
-            with self.subTest(invalid_remote_url=invalid_remote_url):
-                with self.assertRaises(ValueError):
-                    documentation_seed.require_remote_url(
-                        invalid_remote_url,
-                        allow_http=False,
-                        require_trailing_slash=False,
-                    )
+            with self.subTest(invalid_remote_url=invalid_remote_url), self.assertRaises(ValueError):
+                documentation_seed.require_remote_url(
+                    invalid_remote_url,
+                    allow_http=False,
+                    require_trailing_slash=False,
+                )
 
     def test_accepts_valid_remote_authorities(self) -> None:
         valid_remote_urls = (
@@ -79,13 +81,12 @@ class DocumentationSeedSecurityTest(unittest.TestCase):
                 + invalid_control_character
                 + "erence/"
             )
-            with self.subTest(invalid_remote_url=invalid_remote_url):
-                with self.assertRaises(ValueError):
-                    documentation_seed.require_remote_url(
-                        invalid_remote_url,
-                        allow_http=False,
-                        require_trailing_slash=True,
-                    )
+            with self.subTest(invalid_remote_url=invalid_remote_url), self.assertRaises(ValueError):
+                documentation_seed.require_remote_url(
+                    invalid_remote_url,
+                    allow_http=False,
+                    require_trailing_slash=True,
+                )
 
     def test_rejects_ascii_control_characters_in_discovered_paths(self) -> None:
         invalid_discovered_urls = (
@@ -94,14 +95,13 @@ class DocumentationSeedSecurityTest(unittest.TestCase):
         )
 
         for invalid_discovered_url in invalid_discovered_urls:
-            with self.subTest(invalid_discovered_url=invalid_discovered_url):
-                with self.assertRaises(ValueError):
-                    documentation_seed.build_seed_urls(
-                        [invalid_discovered_url],
-                        "https://docs.example.invalid/navigation.html",
-                        "https://docs.example.invalid/reference/",
-                        "https://docs.example.invalid/reference/",
-                    )
+            with self.subTest(invalid_discovered_url=invalid_discovered_url), self.assertRaises(ValueError):
+                documentation_seed.build_seed_urls(
+                    [invalid_discovered_url],
+                    "https://docs.example.invalid/navigation.html",
+                    "https://docs.example.invalid/reference/",
+                    "https://docs.example.invalid/reference/",
+                )
 
     def test_rejects_xml_sitemap_above_protocol_byte_limit(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory_name:

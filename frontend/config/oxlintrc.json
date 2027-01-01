@@ -22,6 +22,7 @@
     "style": "off",
     "pedantic": "off"
   },
+  "options": { "typeAware": true },
   "rules": {
     "no-empty": ["error", { "allowEmptyCatch": false }],
     "no-await-in-loop": "off",
@@ -33,7 +34,16 @@
     ],
     "typescript/no-explicit-any": "error",
     "typescript/no-unsafe-type-assertion": "warn",
-    "typescript/no-floating-promises": "warn"
+    "typescript/no-unsafe-assignment": "error",
+    "typescript/no-unsafe-member-access": "error",
+    "typescript/no-unsafe-argument": "error",
+    "typescript/no-unsafe-return": "error",
+    "typescript/no-unsafe-call": "error",
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/switch-exhaustiveness-check": "error",
+    "typescript/no-deprecated": "error",
+    "typescript/ban-ts-comment": "error"
   },
   "overrides": [
     {
@@ -51,7 +61,6 @@
     "dist/**",
     "build/**",
     "coverage/**",
-    "public/**",
     "**/*.svelte",
     "**/*.d.ts"
   ]

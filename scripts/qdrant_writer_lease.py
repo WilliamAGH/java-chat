@@ -48,12 +48,17 @@ def claim_writer_lease(writer_lease_path: pathlib.Path, writer_lease_descriptor:
         raise
 
 
+class _WriterLeaseArguments(argparse.Namespace):
+    lock_path: pathlib.Path
+    descriptor: int
+
+
 def main() -> int:
     """Validates arguments and claims the supplied inherited descriptor."""
     argument_parser = argparse.ArgumentParser()
     argument_parser.add_argument("--lock-path", required=True, type=pathlib.Path)
     argument_parser.add_argument("--descriptor", required=True, type=int)
-    parsed_arguments = argument_parser.parse_args()
+    parsed_arguments = argument_parser.parse_args(namespace=_WriterLeaseArguments())
     if not parsed_arguments.lock_path.is_absolute():
         argument_parser.error("--lock-path must be absolute")
     if parsed_arguments.descriptor < 3:

@@ -35,7 +35,7 @@ describe("csrf helpers", () => {
   });
 
   it("refreshes token from backend CSRF endpoint", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
 
     const refreshed = await refreshCsrfToken();
@@ -87,12 +87,12 @@ describe("csrf helpers", () => {
 
     expect(response.status).toBe(200);
     expect(fetchMock).toHaveBeenCalledTimes(3);
-    const retriedHeaders = new Headers(fetchMock.mock.calls[2][1]?.headers ?? undefined);
+    const retriedHeaders = new Headers(fetchMock.mock.calls[2]?.[1]?.headers);
     expect(retriedHeaders.get(CSRF_HEADER_NAME)).toBe("fresh-token");
   });
 
   it("does not retry non-CSRF 403 responses", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(csrfErrorResponse("Forbidden"));
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(csrfErrorResponse("Forbidden"));
     vi.stubGlobal("fetch", fetchMock);
 
     const response = await fetchWithCsrfRetry(

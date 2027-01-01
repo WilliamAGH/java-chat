@@ -322,15 +322,16 @@ describe("parseMarkdown", () => {
 
     parseMarkdown(markdown);
 
+    const numberMatcher: unknown = expect.any(Number);
     expect(warningSpy).toHaveBeenCalledWith(
       "[markdown] Repaired enrichment markdown structure",
       expect.objectContaining({
         kind: "example",
-        contentLength: expect.any(Number),
-        rawLength: expect.any(Number),
+        contentLength: numberMatcher,
+        rawLength: numberMatcher,
       }),
     );
-    const warningMetadata = warningSpy.mock.calls[0]?.[1];
+    const warningMetadata: unknown = warningSpy.mock.calls[0]?.[1];
     expect(warningMetadata).not.toHaveProperty("content");
     expect(warningMetadata).not.toHaveProperty("raw");
     warningSpy.mockRestore();
@@ -372,9 +373,9 @@ describe("parseMarkdown", () => {
     const codeBlocks = renderedContainer.querySelectorAll("pre > code");
 
     expect(codeBlocks).toHaveLength(2);
-    expect(codeBlocks[0].textContent).toContain("int first = 1;");
-    expect(codeBlocks[0].textContent).not.toContain("int second = 2;");
-    expect(codeBlocks[1].textContent).toContain("int second = 2;");
+    expect(codeBlocks[0]?.textContent).toContain("int first = 1;");
+    expect(codeBlocks[0]?.textContent).not.toContain("int second = 2;");
+    expect(codeBlocks[1]?.textContent).toContain("int second = 2;");
     expect(renderedContainer.textContent).toContain("The result is one.");
   });
 
@@ -391,8 +392,8 @@ describe("parseMarkdown", () => {
         const codeBlocks = renderedContainer.querySelectorAll("pre > code");
 
         expect(codeBlocks).toHaveLength(1);
-        expect(codeBlocks[0].className).toBe("language-text");
-        expect(codeBlocks[0].textContent).toContain(`alpha\n${fenceLikeLanguageLine}\nbeta`);
+        expect(codeBlocks[0]?.className).toBe("language-text");
+        expect(codeBlocks[0]?.textContent).toContain(`alpha\n${fenceLikeLanguageLine}\nbeta`);
       }
     }
   });

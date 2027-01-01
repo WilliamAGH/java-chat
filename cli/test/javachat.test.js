@@ -22,6 +22,11 @@ import packageMetadata from "../package.json" with { type: "json" };
 const CLI_ENTRYPOINT = fileURLToPath(new URL("../bin/javachat.js", import.meta.url));
 const TEST_API_KEY = "ak_secret_0123456789abcdef0123456789abcdef";
 
+/**
+ * @param {readonly string[]} argumentsList
+ * @param {NodeJS.ProcessEnv} [environmentVariables]
+ * @returns {Promise<{ exitCode: number | null, standardOutput: string, standardError: string }>}
+ */
 function runCli(argumentsList, environmentVariables = {}, entrypoint = CLI_ENTRYPOINT) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [entrypoint, ...argumentsList], {
@@ -30,10 +35,10 @@ function runCli(argumentsList, environmentVariables = {}, entrypoint = CLI_ENTRY
     });
     let standardOutput = "";
     let standardError = "";
-    child.stdout.setEncoding("utf8").on("data", (outputChunk) => {
+    child.stdout.setEncoding("utf8").on("data", (/** @type {string} */ outputChunk) => {
       standardOutput += outputChunk;
     });
-    child.stderr.setEncoding("utf8").on("data", (errorChunk) => {
+    child.stderr.setEncoding("utf8").on("data", (/** @type {string} */ errorChunk) => {
       standardError += errorChunk;
     });
     child.once("error", reject);
@@ -41,6 +46,14 @@ function runCli(argumentsList, environmentVariables = {}, entrypoint = CLI_ENTRY
   });
 }
 
+/** @param {import("node:http").Server} server */
+function loopbackHost(server) {
+  const address = server.address();
+  assert.ok(address !== null && typeof address === "object", "Expected a listening TCP server");
+  return `http://127.0.0.1:${address.port}`;
+}
+
+/** @param {string} testDirectory */
 async function createFakeNpm(testDirectory) {
   const fakeBinDirectory = join(testDirectory, "fake-bin");
   const invocationLog = join(testDirectory, "npm-invocations.jsonl");
@@ -63,6 +76,10 @@ process.exit(Number(process.env.TEST_NPM_EXIT_CODE || 0));
   return { fakeBinDirectory, invocationLog };
 }
 
+/**
+ * @param {string} packageRoot
+ * @param {string} binaryPath
+ */
 async function createInstalledCli(packageRoot, binaryPath) {
   await mkdir(join(packageRoot, "bin"), { recursive: true });
   await mkdir(dirname(binaryPath), { recursive: true });
@@ -71,14 +88,19 @@ async function createInstalledCli(packageRoot, binaryPath) {
   await symlink(join(packageRoot, "bin", "javachat.js"), binaryPath);
 }
 
+/** @param {string} invocationLog */
 async function readNpmInvocations(invocationLog) {
   return (await readFile(invocationLog, "utf8"))
     .trim()
     .split("\n")
     .filter(Boolean)
-    .map((invocation) => JSON.parse(invocation));
+    .map(/** @returns {unknown} */ (invocation) => JSON.parse(invocation));
 }
 
+/**
+ * @param {string} host
+ * @param {string} configurationHome
+ */
 async function startBrowserLogin(host, configurationHome) {
   const child = spawn(
     process.execPath,
@@ -90,15 +112,15 @@ async function startBrowserLogin(host, configurationHome) {
   );
   let standardOutput = "";
   let standardError = "";
-  child.stdout.setEncoding("utf8").on("data", (outputChunk) => {
+  child.stdout.setEncoding("utf8").on("data", (/** @type {string} */ outputChunk) => {
     standardOutput += outputChunk;
   });
-  child.stderr.setEncoding("utf8").on("data", (errorChunk) => {
+  child.stderr.setEncoding("utf8").on("data", (/** @type {string} */ errorChunk) => {
     standardError += errorChunk;
   });
   await waitForCliState(() => standardError.includes("Waiting for approval..."));
   const approvalUrlMatch = standardError.match(/https?:\/\/[^\s]+\/cli\/authorize\?[^\s]+/);
-  assert.notEqual(approvalUrlMatch, null);
+  assert.ok(approvalUrlMatch, "Expected a browser approval URL");
   return {
     child,
     approvalUrl: new URL(approvalUrlMatch[0]),
@@ -107,6 +129,7 @@ async function startBrowserLogin(host, configurationHome) {
   };
 }
 
+/** @param {URL} approvalUrl */
 async function completeBrowserLogin(approvalUrl, apiKey = TEST_API_KEY) {
   const callbackPort = approvalUrl.searchParams.get("port");
   const expectedState = approvalUrl.searchParams.get("state");
@@ -119,6 +142,11 @@ async function completeBrowserLogin(approvalUrl, apiKey = TEST_API_KEY) {
   });
 }
 
+/**
+ * @param {string} configurationHome
+ * @param {string} host
+ * @param {string} apiKey
+ */
 async function writeStoredCredential(configurationHome, host, apiKey) {
   const credentialDirectory = join(configurationHome, "javachat");
   const credentialFile = join(credentialDirectory, "credentials.json");
@@ -130,15 +158,39 @@ async function writeStoredCredential(configurationHome, host, apiKey) {
   return credentialFile;
 }
 
+/** @param {unknown} document @returns {document is Record<string, unknown>} */
+function isCredentialDocument(document) {
+  return document !== null && typeof document === "object" && !Array.isArray(document);
+}
+
+/**
+ * @param {string} credentialFile
+ * @param {string} host
+ * @returns {Promise<{ apiKey: unknown, sessionId?: unknown }>}
+ */
+async function readStoredCredential(credentialFile, host) {
+  /** @type {unknown} */
+  const storedCredentials = JSON.parse(await readFile(credentialFile, "utf8"));
+  assert.ok(isCredentialDocument(storedCredentials), "Expected a credential document");
+  const storedCredential = storedCredentials[host];
+  assert.ok(
+    storedCredential && typeof storedCredential === "object" && "apiKey" in storedCredential,
+    `Expected a credential with an API key for ${host}`,
+  );
+  return storedCredential;
+}
+
 test("prints usage without loading credentials", async () => {
   const helpEnvironment = {
     XDG_CONFIG_HOME: CLI_ENTRYPOINT,
     JAVACHAT_API_KEY: "",
     JAVACHAT_HOST: "not a URL",
   };
-  const helpExecutions = await Promise.all(
-    [[], ["--help"], ["-h"]].map((helpArguments) => runCli(helpArguments, helpEnvironment)),
-  );
+  const helpExecutions = await Promise.all([
+    runCli([], helpEnvironment),
+    runCli(["--help"], helpEnvironment),
+    runCli(["-h"], helpEnvironment),
+  ]);
 
   for (const helpExecution of helpExecutions) {
     assert.equal(helpExecution.exitCode, 0);
@@ -347,12 +399,9 @@ test("streams text and citations through the public API", async (testContext) =>
   apiServer.listen(0, "127.0.0.1");
   await once(apiServer, "listening");
   testContext.after(() => apiServer.close());
-  const address = apiServer.address();
-  assert.notEqual(address, null);
-  assert.equal(typeof address, "object");
 
   const cliExecution = await runCli(
-    ["--host", `http://127.0.0.1:${address.port}`, "ask", "How do records work?"],
+    ["--host", loopbackHost(apiServer), "ask", "How do records work?"],
     { JAVACHAT_API_KEY: TEST_API_KEY },
   );
 
@@ -376,11 +425,9 @@ test("prints a general-knowledge answer without inventing sources", async (testC
   apiServer.listen(0, "127.0.0.1");
   await once(apiServer, "listening");
   testContext.after(() => apiServer.close());
-  const apiAddress = apiServer.address();
-  assert.equal(typeof apiAddress, "object");
 
   const cliExecution = await runCli(
-    ["--host", `http://127.0.0.1:${apiAddress.port}`, "ask", "How does Example SDK 3 work?"],
+    ["--host", loopbackHost(apiServer), "ask", "How does Example SDK 3 work?"],
     { JAVACHAT_API_KEY: TEST_API_KEY },
   );
 
@@ -409,10 +456,9 @@ test("renders enrichment markers split across stream chunks", async (testContext
   apiServer.listen(0, "127.0.0.1");
   await once(apiServer, "listening");
   testContext.after(() => apiServer.close());
-  const address = apiServer.address();
 
   const cliExecution = await runCli(
-    ["--host", `http://127.0.0.1:${address.port}`, "ask", "What is a sealed interface?"],
+    ["--host", loopbackHost(apiServer), "ask", "What is a sealed interface?"],
     { JAVACHAT_API_KEY: TEST_API_KEY },
   );
 
@@ -439,10 +485,9 @@ test("releases an unterminated enrichment marker instead of swallowing it", asyn
   apiServer.listen(0, "127.0.0.1");
   await once(apiServer, "listening");
   testContext.after(() => apiServer.close());
-  const address = apiServer.address();
 
   const cliExecution = await runCli(
-    ["--host", `http://127.0.0.1:${address.port}`, "ask", "Anything"],
+    ["--host", loopbackHost(apiServer), "ask", "Anything"],
     { JAVACHAT_API_KEY: TEST_API_KEY },
   );
 
@@ -464,12 +509,9 @@ test("rejects a successful non-SSE response", async (testContext) => {
   apiServer.listen(0, "127.0.0.1");
   await once(apiServer, "listening");
   testContext.after(() => apiServer.close());
-  const address = apiServer.address();
-  assert.notEqual(address, null);
-  assert.equal(typeof address, "object");
 
   const cliExecution = await runCli(
-    ["--host", `http://127.0.0.1:${address.port}`, "ask", "How do records work?"],
+    ["--host", loopbackHost(apiServer), "ask", "How do records work?"],
     { JAVACHAT_API_KEY: TEST_API_KEY },
   );
 
@@ -490,7 +532,9 @@ test("rejects a null browser callback without crashing", async (testContext) => 
     body: "null",
   });
   assert.equal(callbackResponse.status, 400);
-  const [exitCode] = await once(login.child, "close");
+  /** @type {unknown[]} */
+  const closeArguments = await once(login.child, "close");
+  const [exitCode] = closeArguments;
 
   assert.equal(exitCode, 1);
   assert.match(login.standardError(), /Authorization callback was malformed/);
@@ -508,23 +552,23 @@ test("stores and verifies a browser-created key on successful login", async (tes
   apiServer.listen(0, "127.0.0.1");
   await once(apiServer, "listening");
   testContext.after(() => apiServer.close());
-  const apiAddress = apiServer.address();
-  assert.notEqual(apiAddress, null);
-  assert.equal(typeof apiAddress, "object");
 
-  const host = `http://127.0.0.1:${apiAddress.port}`;
+  const host = loopbackHost(apiServer);
   const login = await startBrowserLogin(host, configurationHome);
   const callbackResponse = await completeBrowserLogin(login.approvalUrl);
   assert.equal(callbackResponse.status, 204);
-  const [exitCode] = await once(login.child, "close");
+  /** @type {unknown[]} */
+  const closeArguments = await once(login.child, "close");
+  const [exitCode] = closeArguments;
 
   assert.equal(exitCode, 0);
   assert.match(login.standardOutput(), new RegExp(`Signed in to ${host} as user_cli`));
-  const storedCredentials = JSON.parse(
-    await readFile(join(configurationHome, "javachat", "credentials.json"), "utf8"),
+  const storedCredential = await readStoredCredential(
+    join(configurationHome, "javachat", "credentials.json"),
+    host,
   );
-  assert.equal(storedCredentials[host].apiKey, TEST_API_KEY);
-  assert.equal(typeof storedCredentials[host].sessionId, "string");
+  assert.equal(storedCredential.apiKey, TEST_API_KEY);
+  assert.equal(typeof storedCredential.sessionId, "string");
 });
 
 test("preserves a browser-created key when identity verification is unavailable", async (testContext) => {
@@ -537,23 +581,23 @@ test("preserves a browser-created key when identity verification is unavailable"
   apiServer.listen(0, "127.0.0.1");
   await once(apiServer, "listening");
   testContext.after(() => apiServer.close());
-  const apiAddress = apiServer.address();
-  assert.notEqual(apiAddress, null);
-  assert.equal(typeof apiAddress, "object");
 
-  const host = `http://127.0.0.1:${apiAddress.port}`;
+  const host = loopbackHost(apiServer);
   const login = await startBrowserLogin(host, configurationHome);
   const callbackResponse = await completeBrowserLogin(login.approvalUrl);
   assert.equal(callbackResponse.status, 204);
-  const [exitCode] = await once(login.child, "close");
+  /** @type {unknown[]} */
+  const closeArguments = await once(login.child, "close");
+  const [exitCode] = closeArguments;
   assert.equal(exitCode, 1);
   assert.match(login.standardError(), /Key verification failed: HTTP 503/);
 
-  const storedCredentials = JSON.parse(
-    await readFile(join(configurationHome, "javachat", "credentials.json"), "utf8"),
+  const storedCredential = await readStoredCredential(
+    join(configurationHome, "javachat", "credentials.json"),
+    host,
   );
-  assert.equal(storedCredentials[host].apiKey, TEST_API_KEY);
-  assert.equal(typeof storedCredentials[host].sessionId, "string");
+  assert.equal(storedCredential.apiKey, TEST_API_KEY);
+  assert.equal(typeof storedCredential.sessionId, "string");
 });
 
 test("rejects an unknown option instead of treating it as a question", async () => {
@@ -610,15 +654,20 @@ test("rejects the removed flat knowledge command", async () => {
 });
 
 test("allows Java option tokens after question text begins", async (testContext) => {
+  /** @type {unknown} */
   let receivedQuestion = "";
   const apiServer = createServer((request, response) => {
     let requestBody = "";
     request.setEncoding("utf8");
-    request.on("data", (chunk) => {
-      requestBody += chunk;
+    request.on("data", (/** @type {string} */ bodyChunk) => {
+      requestBody += bodyChunk;
     });
     request.on("end", () => {
-      receivedQuestion = JSON.parse(requestBody).latest;
+      /** @type {unknown} */
+      const requestPayload = JSON.parse(requestBody);
+      assert.ok(requestPayload && typeof requestPayload === "object" && "latest" in requestPayload,
+        "Expected an ask request with a question");
+      receivedQuestion = requestPayload.latest;
       response.writeHead(200, { "content-type": "text/event-stream" });
       response.end('event: text\ndata: {"text":"Use -Xmx to set the maximum heap."}\n\n');
     });
@@ -626,14 +675,12 @@ test("allows Java option tokens after question text begins", async (testContext)
   apiServer.listen(0, "127.0.0.1");
   await once(apiServer, "listening");
   testContext.after(() => apiServer.close());
-  const apiAddress = apiServer.address();
-  assert.equal(typeof apiAddress, "object");
 
   const cliExecution = await runCli(
     ["ask", "What", "does", "-Xmx", "do?", "--host", "literal-question-text"],
     {
       JAVACHAT_API_KEY: TEST_API_KEY,
-      JAVACHAT_HOST: `http://127.0.0.1:${apiAddress.port}`,
+      JAVACHAT_HOST: loopbackHost(apiServer),
     },
   );
 
@@ -672,9 +719,7 @@ test("auth status shows the authenticated identity", async (testContext) => {
   apiServer.listen(0, "127.0.0.1");
   await once(apiServer, "listening");
   testContext.after(() => apiServer.close());
-  const apiAddress = apiServer.address();
-  assert.equal(typeof apiAddress, "object");
-  const host = `http://127.0.0.1:${apiAddress.port}`;
+  const host = loopbackHost(apiServer);
 
   const cliExecution = await runCli(["auth", "--host", host, "status"], {
     JAVACHAT_API_KEY: TEST_API_KEY,
@@ -711,9 +756,7 @@ test("auth logout revokes and removes the stored credential", async (testContext
   apiServer.listen(0, "127.0.0.1");
   await once(apiServer, "listening");
   testContext.after(() => apiServer.close());
-  const apiAddress = apiServer.address();
-  assert.equal(typeof apiAddress, "object");
-  const host = `http://127.0.0.1:${apiAddress.port}`;
+  const host = loopbackHost(apiServer);
   const credentialFile = await writeStoredCredential(configurationHome, host, TEST_API_KEY);
 
   const cliExecution = await runCli(["auth", "logout", "--host", host], {
@@ -759,8 +802,8 @@ test("environment authentication takes precedence over a stored logout credentia
   assert.match(cliExecution.standardError, /authentication.*JAVACHAT_API_KEY/i);
   assert.match(cliExecution.standardError, /stored fallback credential/i);
   assert.doesNotMatch(cliExecution.standardOutput, /Revoked/);
-  const storedCredentials = JSON.parse(await readFile(credentialFile, "utf8"));
-  assert.equal(storedCredentials["https://javachat.ai"].apiKey, "ak_secret_stored");
+  const storedCredential = await readStoredCredential(credentialFile, "https://javachat.ai");
+  assert.equal(storedCredential.apiKey, "ak_secret_stored");
 });
 
 test("list requires a credential before calling the API", async (testContext) => {
@@ -818,11 +861,8 @@ test("list all and list knowledge show every ingested source", async (testContex
   apiServer.listen(0, "127.0.0.1");
   await once(apiServer, "listening");
   testContext.after(() => apiServer.close());
-  const apiAddress = apiServer.address();
-  assert.notEqual(apiAddress, null);
-  assert.equal(typeof apiAddress, "object");
 
-  const host = `http://127.0.0.1:${apiAddress.port}`;
+  const host = loopbackHost(apiServer);
   const [allExecution, aliasExecution] = await Promise.all([
     runCli(["list", "all", "--host", host], { JAVACHAT_API_KEY: TEST_API_KEY }),
     runCli(["list", "knowledge", "--host", host], { JAVACHAT_API_KEY: TEST_API_KEY }),
@@ -845,18 +885,15 @@ test("list all and list knowledge show every ingested source", async (testContex
 });
 
 test("list reports an empty knowledge base", async (testContext) => {
-  const apiServer = createServer((request, response) => {
+  const apiServer = createServer((_request, response) => {
     response.writeHead(200, { "content-type": "application/json" });
     response.end('{"groups":[],"totalChunks":0}');
   });
   apiServer.listen(0, "127.0.0.1");
   await once(apiServer, "listening");
   testContext.after(() => apiServer.close());
-  const apiAddress = apiServer.address();
-  assert.notEqual(apiAddress, null);
-  assert.equal(typeof apiAddress, "object");
 
-  const cliExecution = await runCli(["list", "all", "--host", `http://127.0.0.1:${apiAddress.port}`], {
+  const cliExecution = await runCli(["list", "all", "--host", loopbackHost(apiServer)], {
     JAVACHAT_API_KEY: TEST_API_KEY,
   });
 
@@ -865,18 +902,15 @@ test("list reports an empty knowledge base", async (testContext) => {
 });
 
 test("list rejects a malformed group list", async (testContext) => {
-  const apiServer = createServer((request, response) => {
+  const apiServer = createServer((_request, response) => {
     response.writeHead(200, { "content-type": "application/json" });
     response.end('{"groups":[{"collection":"chat-docs","kind":"DOCS"}],"totalChunks":0}');
   });
   apiServer.listen(0, "127.0.0.1");
   await once(apiServer, "listening");
   testContext.after(() => apiServer.close());
-  const apiAddress = apiServer.address();
-  assert.notEqual(apiAddress, null);
-  assert.equal(typeof apiAddress, "object");
 
-  const cliExecution = await runCli(["list", "all", "--host", `http://127.0.0.1:${apiAddress.port}`], {
+  const cliExecution = await runCli(["list", "all", "--host", loopbackHost(apiServer)], {
     JAVACHAT_API_KEY: TEST_API_KEY,
   });
 
@@ -885,7 +919,7 @@ test("list rejects a malformed group list", async (testContext) => {
 });
 
 test("list rejects unsafe chunk totals", async (testContext) => {
-  const apiServer = createServer((request, response) => {
+  const apiServer = createServer((_request, response) => {
     response.writeHead(200, { "content-type": "application/json" });
     response.end(
       '{"groups":[{"collection":"docs","kind":"DOCS","name":"java","canonicalUrls":["https://docs.example/"],"ingestedVersions":["25"],"chunks":9007199254740993}],"totalChunks":9007199254740993}',
@@ -894,9 +928,7 @@ test("list rejects unsafe chunk totals", async (testContext) => {
   apiServer.listen(0, "127.0.0.1");
   await once(apiServer, "listening");
   testContext.after(() => apiServer.close());
-  const apiAddress = apiServer.address();
-  assert.equal(typeof apiAddress, "object");
-  const cliExecution = await runCli(["list", "all", "--host", `http://127.0.0.1:${apiAddress.port}`], {
+  const cliExecution = await runCli(["list", "all", "--host", loopbackHost(apiServer)], {
     JAVACHAT_API_KEY: TEST_API_KEY,
   });
 
@@ -905,7 +937,7 @@ test("list rejects unsafe chunk totals", async (testContext) => {
 });
 
 test("list rejects inconsistent chunk totals", async (testContext) => {
-  const apiServer = createServer((request, response) => {
+  const apiServer = createServer((_request, response) => {
     response.writeHead(200, { "content-type": "application/json" });
     response.end(
       '{"groups":[{"collection":"docs","kind":"DOCS","name":"java","canonicalUrls":["https://docs.example/"],"ingestedVersions":["25"],"chunks":3}],"totalChunks":4}',
@@ -914,10 +946,8 @@ test("list rejects inconsistent chunk totals", async (testContext) => {
   apiServer.listen(0, "127.0.0.1");
   await once(apiServer, "listening");
   testContext.after(() => apiServer.close());
-  const apiAddress = apiServer.address();
-  assert.equal(typeof apiAddress, "object");
 
-  const cliExecution = await runCli(["list", "all", "--host", `http://127.0.0.1:${apiAddress.port}`], {
+  const cliExecution = await runCli(["list", "all", "--host", loopbackHost(apiServer)], {
     JAVACHAT_API_KEY: TEST_API_KEY,
   });
 
@@ -926,7 +956,7 @@ test("list rejects inconsistent chunk totals", async (testContext) => {
 });
 
 test("list strips terminal control characters from server strings", async (testContext) => {
-  const apiServer = createServer((request, response) => {
+  const apiServer = createServer((_request, response) => {
     response.writeHead(200, { "content-type": "application/json" });
     response.end(
       JSON.stringify({
@@ -947,11 +977,8 @@ test("list strips terminal control characters from server strings", async (testC
   apiServer.listen(0, "127.0.0.1");
   await once(apiServer, "listening");
   testContext.after(() => apiServer.close());
-  const apiAddress = apiServer.address();
-  assert.notEqual(apiAddress, null);
-  assert.equal(typeof apiAddress, "object");
 
-  const cliExecution = await runCli(["list", "all", "--host", `http://127.0.0.1:${apiAddress.port}`], {
+  const cliExecution = await runCli(["list", "all", "--host", loopbackHost(apiServer)], {
     JAVACHAT_API_KEY: TEST_API_KEY,
   });
 
@@ -961,18 +988,15 @@ test("list strips terminal control characters from server strings", async (testC
 });
 
 test("list includes the server error body on failure", async (testContext) => {
-  const apiServer = createServer((request, response) => {
+  const apiServer = createServer((_request, response) => {
     response.writeHead(401, { "content-type": "application/json" });
     response.end('{"message":"API key is invalid, revoked, or expired."}');
   });
   apiServer.listen(0, "127.0.0.1");
   await once(apiServer, "listening");
   testContext.after(() => apiServer.close());
-  const apiAddress = apiServer.address();
-  assert.notEqual(apiAddress, null);
-  assert.equal(typeof apiAddress, "object");
 
-  const cliExecution = await runCli(["list", "knowledge", "--host", `http://127.0.0.1:${apiAddress.port}`], {
+  const cliExecution = await runCli(["list", "knowledge", "--host", loopbackHost(apiServer)], {
     JAVACHAT_API_KEY: TEST_API_KEY,
   });
 
@@ -981,6 +1005,7 @@ test("list includes the server error body on failure", async (testContext) => {
   assert.match(cliExecution.standardError, /API key is invalid, revoked, or expired\./);
 });
 
+/** @param {() => boolean} assertion */
 async function waitForCliState(assertion, timeoutMilliseconds = 2000) {
   const deadline = Date.now() + timeoutMilliseconds;
   while (!assertion()) {

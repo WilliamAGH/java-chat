@@ -5,7 +5,7 @@ import { svelteTesting } from "@testing-library/svelte/vite";
 const COMPONENT_TEST_TIMEOUT_MS = 10_000;
 
 export default defineConfig({
-  plugins: [svelte({ hot: !process.env.VITEST }), svelteTesting()],
+  plugins: [svelte({ compilerOptions: { hmr: !process.env.VITEST } }), svelteTesting()],
   test: {
     environment: "jsdom",
     globals: true,

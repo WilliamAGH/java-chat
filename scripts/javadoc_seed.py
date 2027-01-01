@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """
 Generates a deterministic URL seed list for standard Javadoc sites.
 
@@ -19,7 +18,17 @@ import sys
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, cast
+
+if TYPE_CHECKING:
+    from http.client import HTTPResponse
+    from typing import TypedDict, TypeGuard
+    from urllib.response import addinfourl
+
+    class JavadocSearchEntry(TypedDict, total=False):
+        l: object
+        m: object
+        p: object
 
 
 @dataclass(frozen=True)
@@ -43,10 +52,10 @@ class JavadocLinkParser(html.parser.HTMLParser):
         super().__init__(convert_charrefs=True)
         self.link_targets: list[str] = []
 
-    def handle_starttag(self, tag: str, attributes: list[tuple[str, str | None]]) -> None:
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag.casefold() != "a":
             return
-        for attribute_name, attribute_text in attributes:
+        for attribute_name, attribute_text in attrs:
             if attribute_name.casefold() == "href" and attribute_text is not None:
                 self.link_targets.append(attribute_text)
 
@@ -72,22 +81,28 @@ def fetch_text(url: str) -> str:
         },
         method="GET",
     )
-    with urllib.request.urlopen(request, timeout=30) as response:
+    with cast("HTTPResponse | addinfourl", urllib.request.urlopen(request, timeout=30)) as response:
         raw = response.read()
     return raw.decode("utf-8", errors="replace")
 
 
-def parse_assigned_json_array(js_text: str, var_name: str) -> list[dict[str, Any]]:
+def parse_assigned_json_array(js_text: str, var_name: str) -> list[object]:
     # Example: packageSearchIndex = [{...}, {...}];updateSearchResults();
     pattern = re.compile(rf"^\s*{re.escape(var_name)}\s*=\s*(\[\s*.*\s*\])\s*;.*$", re.DOTALL)
     match = pattern.match(js_text.strip())
     if not match:
         snippet = js_text.strip()[:200].replace("\n", "\\n")
         raise ValueError(f"Unexpected {var_name} format. Head: {snippet}")
-    return json.loads(match.group(1))
+    return cast("list[object]", json.loads(match.group(1)))
 
 
-def build_package_to_module(package_index: list[dict[str, Any]]) -> dict[str, str]:
+def _require_javadoc_search_entry(row: object) -> JavadocSearchEntry:
+    if not isinstance(row, dict):
+        raise TypeError("Javadoc search index entries must be JSON objects")
+    return cast("JavadocSearchEntry", row)
+
+
+def build_package_to_module(package_index: list[JavadocSearchEntry]) -> dict[str, str]:
     mapping: dict[str, str] = {}
     for entry in package_index:
         module = entry.get("m")
@@ -101,15 +116,15 @@ def package_path(package_name: str) -> str:
     return package_name.replace(".", "/")
 
 
-def is_java_package_name(package_name: object) -> bool:
+def is_java_package_name(package_name: object) -> TypeGuard[str]:
     return isinstance(package_name, str) and re.fullmatch(
         r"[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)*", package_name
     ) is not None
 
 
-def url_join(base_url: str, *parts: str) -> str:
+def url_join(base_url: str, *parts: str | None) -> str:
     path = "/".join(part.strip("/") for part in parts if part is not None)
-    return urllib.parse.urljoin(base_url, path + ("" if path.endswith(".html") else ""))
+    return urllib.parse.urljoin(base_url, path)
 
 
 def encode_url(url: str) -> str:
@@ -170,14 +185,13 @@ def generate_seed_urls(base_url: str) -> list[str]:
     type_js = fetch_text(index_urls.type_index())
     index_1_html = fetch_text(index_urls.index_file_1())
 
-    package_index = parse_assigned_json_array(package_js, "packageSearchIndex")
+    package_index_rows = parse_assigned_json_array(package_js, "packageSearchIndex")
     type_index = parse_assigned_json_array(type_js, "typeSearchIndex")
 
+    package_index = [_require_javadoc_search_entry(row) for row in package_index_rows]
     package_to_module = build_package_to_module(package_index)
     packages = {
-        package_entry["l"]
-        for package_entry in package_index
-        if is_java_package_name(package_entry.get("l"))
+        label for package_entry in package_index if is_java_package_name(label := package_entry.get("l"))
     }
     modules = sorted(set(package_to_module.values()))
     print(
@@ -220,7 +234,7 @@ def generate_seed_urls(base_url: str) -> list[str]:
 
     # Type pages.
     missing_packages = 0
-    for entry in type_index:
+    for entry in map(_require_javadoc_search_entry, type_index):
         package = entry.get("p")
         type_name = entry.get("l")
         if not isinstance(package, str) or not isinstance(type_name, str) or not package or not type_name:
@@ -244,11 +258,16 @@ def generate_seed_urls(base_url: str) -> list[str]:
     return encoded
 
 
+class _JavadocSeedArguments(argparse.Namespace):
+    base_url: str
+    output: str
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--base-url", required=True, help="Javadoc base URL, e.g. .../docs/api/")
     parser.add_argument("--output", required=True, help="Output path for seed URLs (one per line)")
-    args = parser.parse_args()
+    args = parser.parse_args(namespace=_JavadocSeedArguments())
 
     urls = generate_seed_urls(args.base_url)
     with open(args.output, "w", encoding="utf-8") as f:

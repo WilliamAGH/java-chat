@@ -1,8 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, waitFor } from "@testing-library/svelte";
 
 const { submitContactMessageMock } = vi.hoisted(() => {
-  return { submitContactMessageMock: vi.fn() };
+  return {
+    submitContactMessageMock: vi.fn<typeof import("../services/contact").submitContactMessage>(),
+  };
 });
 
 vi.mock("../services/contact", () => {
@@ -65,13 +67,18 @@ describe("ContactPage spam guards", () => {
     await fireEvent.submit(renderedPage.contactForm);
 
     await waitFor(() => expect(submitContactMessageMock).toHaveBeenCalledTimes(1));
-    const postedSubmission = submitContactMessageMock.mock.calls[0][0];
+    const postedSubmission = submitContactMessageMock.mock.calls[0]?.[0];
+    assert.isDefined(
+      postedSubmission,
+      "Expected the contact service to receive the submitted form",
+    );
+    const expectedTimestamp: unknown = expect.any(Number);
     expect(postedSubmission).toEqual({
       name: "Ada Lovelace",
       email: "ada@example.com",
       message: "The chat stops streaming after a few messages.",
       website: "",
-      renderedAt: expect.any(Number),
+      renderedAt: expectedTimestamp,
     });
     expect(postedSubmission.renderedAt).toBeGreaterThanOrEqual(beforeMountEpochMs);
   });

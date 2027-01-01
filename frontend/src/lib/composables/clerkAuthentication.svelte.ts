@@ -104,12 +104,12 @@ export async function loadClerkAuthentication(): Promise<void> {
     await loadingClient.load({
       ui: clerkPrebuiltUi,
       appearance: warmPrecisionAppearance(clerkDarkBaseTheme),
-      __internal_oauthTransport: nativeOAuth
-        ? {
-            getRedirectUrl: () => nativeOAuth.getRedirectUrl(),
-            open: (authorizationURL: URL) => nativeOAuth.open(authorizationURL.toString()),
-          }
-        : undefined,
+      ...(nativeOAuth && {
+        __internal_oauthTransport: {
+          getRedirectUrl: () => nativeOAuth.getRedirectUrl(),
+          open: (authorizationURL: URL) => nativeOAuth.open(authorizationURL.toString()),
+        },
+      }),
     });
   } catch (loadFailure) {
     clerkAuthentication.phase = "failed";
@@ -195,7 +195,9 @@ export function attachUserButton(userButtonHost: HTMLDivElement): () => void {
  * global.css stays the sole owner of the palette — Clerk derives hover and
  * alpha shades from these values with CSS color-mix at paint time.
  */
-function warmPrecisionAppearance(darkBaseTheme: Appearance["theme"]): Appearance {
+function warmPrecisionAppearance(
+  darkBaseTheme: Omit<typeof import("@clerk/ui/themes").dark, "cssLayerName">,
+): Appearance {
   return {
     theme: darkBaseTheme,
     elements: {
