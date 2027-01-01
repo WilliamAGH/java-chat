@@ -7,17 +7,17 @@
    */
   interface Props {
     /** SPA navigation for internal links; falls back to a full page load. */
-    onInternalNavigate?: (path: string) => void
+    onInternalNavigate?: (path: string) => void;
   }
 
-  let { onInternalNavigate }: Props = $props()
+  let { onInternalNavigate }: Props = $props();
 
   function navigateToContact(clickEvent: MouseEvent): void {
     if (!onInternalNavigate) {
-      return
+      return;
     }
-    clickEvent.preventDefault()
-    onInternalNavigate('/contact')
+    clickEvent.preventDefault();
+    onInternalNavigate("/contact");
   }
 </script>
 
@@ -47,8 +47,8 @@
         <p>
           JavaChat (“JavaChat,” “we,” “us,” or “our”) is operated by a California sole
           proprietorship. This Privacy Policy explains how we collect, use, disclose, retain, and
-          protect information when you use JavaChat’s websites, mobile or desktop applications,
-          and related services (the “Service”).
+          protect information when you use JavaChat’s websites, mobile or desktop applications, and
+          related services (the “Service”).
         </p>
         <p>
           If you have a privacy question or want to exercise a privacy right, contact us at
@@ -100,7 +100,9 @@
           <li>maintain conversation continuity during an active server session;</li>
           <li>retrieve relevant Java documentation and generate AI-assisted answers;</li>
           <li>authenticate users and protect requests against abuse;</li>
-          <li>measure usage, diagnose failures, observe AI performance, and improve reliability; and</li>
+          <li>
+            measure usage, diagnose failures, observe AI performance, and improve reliability; and
+          </li>
           <li>comply with law, enforce our agreements, and protect JavaChat and its users.</li>
         </ul>
 
@@ -126,8 +128,8 @@
             infrastructure to deliver the Service.
           </li>
           <li>
-            <strong>Analytics providers,</strong> including Simple Analytics, Clicky, and PostHog, to
-            measure visits and use of the Service.
+            <strong>Analytics providers,</strong> including Simple Analytics, Clicky, and PostHog,
+            to measure visits and use of the Service.
           </li>
           <li>
             <strong>Error-monitoring and AI-observability providers,</strong> including Sentry and
@@ -156,9 +158,9 @@
         <p>
           JavaChat does not sell personal information for money and does not intentionally use
           personal information for cross-context behavioral advertising. We disclose information to
-          the service providers described above so they can operate, secure, and measure the Service.
-          If these practices change, we will update this Policy and provide any notice or choice
-          required by applicable law.
+          the service providers described above so they can operate, secure, and measure the
+          Service. If these practices change, we will update this Policy and provide any notice or
+          choice required by applicable law.
         </p>
 
         <h2>Data Retention and Deletion</h2>
@@ -167,8 +169,8 @@
           session identifier so the conversation can continue. This chat history is not stored in a
           durable JavaChat database and is removed when you clear the chat, when the server process
           restarts, or when it is otherwise no longer needed for the active session. The browser’s
-          visible transcript is held for the current page session and is removed when you clear it or
-          reload the application.
+          visible transcript is held for the current page session and is removed when you clear it
+          or reload the application.
         </p>
         <p>
           Clerk retains account and authentication information according to its settings and privacy

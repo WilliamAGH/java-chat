@@ -1,60 +1,60 @@
 <script lang="ts">
-  import type { Citation } from '../services/chat'
+  import type { Citation } from "../services/chat";
   import {
     getCitationType,
     getDisplaySource,
     buildFullUrl,
     deduplicateCitations,
-    citationUrlIdentity
-  } from '../utils/url'
+    citationUrlIdentity,
+  } from "../utils/url";
 
   interface Props {
     /** Pre-fetched citations from the SSE stream (eliminates separate API call). */
-    citations: Citation[]
+    citations: Citation[];
     /** Whether to show the panel (controls visibility without unmounting). */
-    visible?: boolean
+    visible?: boolean;
     /** Optional explicit ID for ARIA association. If not provided, derived from citations. */
-    panelId?: string
+    panelId?: string;
   }
 
-  let { citations, visible = true, panelId }: Props = $props()
+  let { citations, visible = true, panelId }: Props = $props();
 
-  let isExpanded = $state(false)
-  let citationListElement = $state<HTMLUListElement | null>(null)
+  let isExpanded = $state(false);
+  let citationListElement = $state<HTMLUListElement | null>(null);
 
   // The trigger usually sits at the very bottom of a scrollable container
   // (chat messages, lesson panel, mobile drawer). The list expands downward,
   // so without this the new content renders below the fold and stays hidden.
   $effect(() => {
     if (isExpanded && citationListElement) {
-      citationListElement.scrollIntoView({ block: 'nearest' })
+      citationListElement.scrollIntoView({ block: "nearest" });
     }
-  })
+  });
 
   /**
    * Simple hash for deterministic ID generation from citation content.
    * Creates consistent IDs across server and client renders.
    */
   function hashCitations(citationList: Citation[]): string {
-    if (citationList.length === 0) return 'empty'
-    const firstUrl = citationList[0]?.url ?? ''
-    let hash = 0
+    if (citationList.length === 0) return "empty";
+    const firstUrl = citationList[0]?.url ?? "";
+    let hash = 0;
     for (let charIndex = 0; charIndex < firstUrl.length; charIndex++) {
-      const char = firstUrl.charCodeAt(charIndex)
-      hash = ((hash << 5) - hash) + char
-      hash = hash & hash // Convert to 32-bit integer
+      const char = firstUrl.charCodeAt(charIndex);
+      hash = (hash << 5) - hash + char;
+      hash = hash & hash; // Convert to 32-bit integer
     }
-    return Math.abs(hash).toString(36)
+    return Math.abs(hash).toString(36);
   }
 
   /** Deterministic ID for ARIA association between trigger and list. */
-  let citationListId = $derived(panelId ?? `citation-list-${hashCitations(citations)}`)
+  let citationListId = $derived(panelId ?? `citation-list-${hashCitations(citations)}`);
 
   /** Deduplicated citations for display, with defensive validation. */
-  let uniqueCitations = $derived(deduplicateCitations(citations))
+  let uniqueCitations = $derived(deduplicateCitations(citations));
 
   function toggleExpand() {
-    isExpanded = !isExpanded
+    isExpanded = !isExpanded;
   }
 </script>
 
@@ -69,11 +69,24 @@
       aria-controls={citationListId}
     >
       <svg class="citation-trigger-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-        <path d="M2 4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V4Zm3.5 1a.5.5 0 0 0-.5.5v.5a.5.5 0 0 0 .5.5h.5a.5.5 0 0 0 .5-.5v-.5a.5.5 0 0 0-.5-.5h-.5Zm3 0a.5.5 0 0 0 0 1h2a.5.5 0 0 0 0-1h-2Zm-3 3a.5.5 0 0 0-.5.5v.5a.5.5 0 0 0 .5.5h.5a.5.5 0 0 0 .5-.5v-.5a.5.5 0 0 0-.5-.5h-.5Zm3 0a.5.5 0 0 0 0 1h2a.5.5 0 0 0 0-1h-2Zm-3 3a.5.5 0 0 0-.5.5v.5a.5.5 0 0 0 .5.5h.5a.5.5 0 0 0 .5-.5v-.5a.5.5 0 0 0-.5-.5h-.5Zm3 0a.5.5 0 0 0 0 1h2a.5.5 0 0 0 0-1h-2Z"/>
+        <path
+          d="M2 4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V4Zm3.5 1a.5.5 0 0 0-.5.5v.5a.5.5 0 0 0 .5.5h.5a.5.5 0 0 0 .5-.5v-.5a.5.5 0 0 0-.5-.5h-.5Zm3 0a.5.5 0 0 0 0 1h2a.5.5 0 0 0 0-1h-2Zm-3 3a.5.5 0 0 0-.5.5v.5a.5.5 0 0 0 .5.5h.5a.5.5 0 0 0 .5-.5v-.5a.5.5 0 0 0-.5-.5h-.5Zm3 0a.5.5 0 0 0 0 1h2a.5.5 0 0 0 0-1h-2Zm-3 3a.5.5 0 0 0-.5.5v.5a.5.5 0 0 0 .5.5h.5a.5.5 0 0 0 .5-.5v-.5a.5.5 0 0 0-.5-.5h-.5Zm3 0a.5.5 0 0 0 0 1h2a.5.5 0 0 0 0-1h-2Z"
+        />
       </svg>
-      <span class="citation-trigger-text">{uniqueCitations.length} source{uniqueCitations.length !== 1 ? 's' : ''}</span>
-      <svg class="citation-trigger-chevron" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-        <path fill-rule="evenodd" d="M4.22 6.22a.75.75 0 0 1 1.06 0L8 8.94l2.72-2.72a.75.75 0 1 1 1.06 1.06l-3.25 3.25a.75.75 0 0 1-1.06 0L4.22 7.28a.75.75 0 0 1 0-1.06Z" clip-rule="evenodd"/>
+      <span class="citation-trigger-text">
+        {uniqueCitations.length} source{uniqueCitations.length !== 1 ? "s" : ""}
+      </span>
+      <svg
+        class="citation-trigger-chevron"
+        viewBox="0 0 16 16"
+        fill="currentColor"
+        aria-hidden="true"
+      >
+        <path
+          fill-rule="evenodd"
+          d="M4.22 6.22a.75.75 0 0 1 1.06 0L8 8.94l2.72-2.72a.75.75 0 1 1 1.06 1.06l-3.25 3.25a.75.75 0 0 1-1.06 0L4.22 7.28a.75.75 0 0 1 0-1.06Z"
+          clip-rule="evenodd"
+        />
       </svg>
     </button>
 
@@ -90,31 +103,54 @@
               class="citation-link"
             >
               <span class="citation-type-badge">
-                {#if citationType === 'pdf'}
+                {#if citationType === "pdf"}
                   <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-                    <path fill-rule="evenodd" d="M4 2a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V6.414a1 1 0 0 0-.293-.707L10.293 2.293A1 1 0 0 0 9.586 2H4Zm1 7a.5.5 0 0 1 .5-.5h5a.5.5 0 0 1 0 1h-5A.5.5 0 0 1 5 9Zm.5 1.5a.5.5 0 0 0 0 1h3a.5.5 0 0 0 0-1h-3Z" clip-rule="evenodd"/>
+                    <path
+                      fill-rule="evenodd"
+                      d="M4 2a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V6.414a1 1 0 0 0-.293-.707L10.293 2.293A1 1 0 0 0 9.586 2H4Zm1 7a.5.5 0 0 1 .5-.5h5a.5.5 0 0 1 0 1h-5A.5.5 0 0 1 5 9Zm.5 1.5a.5.5 0 0 0 0 1h3a.5.5 0 0 0 0-1h-3Z"
+                      clip-rule="evenodd"
+                    />
                   </svg>
-                {:else if citationType === 'api-doc'}
+                {:else if citationType === "api-doc"}
                   <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-                    <path d="M1 4.5A1.5 1.5 0 0 1 2.5 3h11A1.5 1.5 0 0 1 15 4.5v.75a.75.75 0 0 1-1.5 0V4.5H2.5v7h5.25a.75.75 0 0 1 0 1.5H2.5A1.5 1.5 0 0 1 1 11.5v-7Z"/>
-                    <path d="M13.28 7.22a.75.75 0 0 1 0 1.06l-2.5 2.5a.75.75 0 1 1-1.06-1.06L11.44 8l-1.72-1.72a.75.75 0 0 1 1.06-1.06l2.5 2.5Z"/>
+                    <path
+                      d="M1 4.5A1.5 1.5 0 0 1 2.5 3h11A1.5 1.5 0 0 1 15 4.5v.75a.75.75 0 0 1-1.5 0V4.5H2.5v7h5.25a.75.75 0 0 1 0 1.5H2.5A1.5 1.5 0 0 1 1 11.5v-7Z"
+                    />
+                    <path
+                      d="M13.28 7.22a.75.75 0 0 1 0 1.06l-2.5 2.5a.75.75 0 1 1-1.06-1.06L11.44 8l-1.72-1.72a.75.75 0 0 1 1.06-1.06l2.5 2.5Z"
+                    />
                   </svg>
-                {:else if citationType === 'repo'}
+                {:else if citationType === "repo"}
                   <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-                    <path d="M5.22 2.22a.75.75 0 0 1 1.06 0l2.5 2.5a.75.75 0 0 1 0 1.06l-2.5 2.5a.75.75 0 0 1-1.06-1.06L7.19 5.25 5.22 3.28a.75.75 0 0 1 0-1.06Zm5.56 0a.75.75 0 0 1 0 1.06L8.81 5.25l1.97 1.97a.75.75 0 0 1-1.06 1.06l-2.5-2.5a.75.75 0 0 1 0-1.06l2.5-2.5a.75.75 0 0 1 1.06 0ZM3 10.75A.75.75 0 0 1 3.75 10h8.5a.75.75 0 0 1 0 1.5h-8.5a.75.75 0 0 1-.75-.75Zm.75 2.25a.75.75 0 0 0 0 1.5h5.5a.75.75 0 0 0 0-1.5h-5.5Z"/>
+                    <path
+                      d="M5.22 2.22a.75.75 0 0 1 1.06 0l2.5 2.5a.75.75 0 0 1 0 1.06l-2.5 2.5a.75.75 0 0 1-1.06-1.06L7.19 5.25 5.22 3.28a.75.75 0 0 1 0-1.06Zm5.56 0a.75.75 0 0 1 0 1.06L8.81 5.25l1.97 1.97a.75.75 0 0 1-1.06 1.06l-2.5-2.5a.75.75 0 0 1 0-1.06l2.5-2.5a.75.75 0 0 1 1.06 0ZM3 10.75A.75.75 0 0 1 3.75 10h8.5a.75.75 0 0 1 0 1.5h-8.5a.75.75 0 0 1-.75-.75Zm.75 2.25a.75.75 0 0 0 0 1.5h5.5a.75.75 0 0 0 0-1.5h-5.5Z"
+                    />
                   </svg>
                 {:else}
                   <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-                    <path d="M8.914 2.586a2 2 0 0 1 2.828 0l1.672 1.672a2 2 0 0 1 0 2.828l-5.5 5.5a2 2 0 0 1-1.414.586H3.75a.75.75 0 0 1-.75-.75v-2.75a2 2 0 0 1 .586-1.414l5.328-5.672Zm2 .828a.5.5 0 0 0-.707 0L4.878 8.743a.5.5 0 0 0-.128.215l-.5 1.5 1.5-.5a.5.5 0 0 0 .215-.128l5.329-5.672a.5.5 0 0 0 0-.707l-.38-.037Z"/>
+                    <path
+                      d="M8.914 2.586a2 2 0 0 1 2.828 0l1.672 1.672a2 2 0 0 1 0 2.828l-5.5 5.5a2 2 0 0 1-1.414.586H3.75a.75.75 0 0 1-.75-.75v-2.75a2 2 0 0 1 .586-1.414l5.328-5.672Zm2 .828a.5.5 0 0 0-.707 0L4.878 8.743a.5.5 0 0 0-.128.215l-.5 1.5 1.5-.5a.5.5 0 0 0 .215-.128l5.329-5.672a.5.5 0 0 0 0-.707l-.38-.037Z"
+                    />
                   </svg>
                 {/if}
               </span>
               <span class="citation-text">
-                <span class="citation-title">{citation.title && citation.title.trim() ? citation.title : displaySource}</span>
+                <span class="citation-title">
+                  {citation.title && citation.title.trim() ? citation.title : displaySource}
+                </span>
                 <span class="citation-domain">{displaySource}</span>
               </span>
-              <svg class="citation-arrow" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-                <path fill-rule="evenodd" d="M8.22 2.97a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06-1.06l2.97-2.97H3a.75.75 0 0 1 0-1.5h8.19L8.22 4.03a.75.75 0 0 1 0-1.06Z" clip-rule="evenodd"/>
+              <svg
+                class="citation-arrow"
+                viewBox="0 0 16 16"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <path
+                  fill-rule="evenodd"
+                  d="M8.22 2.97a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06-1.06l2.97-2.97H3a.75.75 0 0 1 0-1.5h8.19L8.22 4.03a.75.75 0 0 1 0-1.06Z"
+                  clip-rule="evenodd"
+                />
               </svg>
             </a>
           </li>

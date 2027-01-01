@@ -18,21 +18,18 @@ Object.defineProperty(window, "matchMedia", {
 });
 
 // jsdom doesn't implement scrollTo on elements; components use it for chat auto-scroll.
-// oxlint-disable-next-line no-extend-native -- jsdom polyfill, not production code
 Object.defineProperty(HTMLElement.prototype, "scrollTo", {
   writable: true,
   value: () => {},
 });
 
 // jsdom doesn't implement scrollIntoView; CitationPanel uses it to reveal the expanded list.
-// oxlint-disable-next-line no-extend-native -- jsdom polyfill, not production code
 Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
   writable: true,
   value: () => {},
 });
 
 if (typeof HTMLDialogElement.prototype.showModal !== "function") {
-  // oxlint-disable-next-line no-extend-native -- jsdom polyfill, not production code
   Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
     writable: true,
     value(this: HTMLDialogElement): void {
@@ -42,7 +39,6 @@ if (typeof HTMLDialogElement.prototype.showModal !== "function") {
 }
 
 if (typeof HTMLDialogElement.prototype.close !== "function") {
-  // oxlint-disable-next-line no-extend-native -- jsdom polyfill, not production code
   Object.defineProperty(HTMLDialogElement.prototype, "close", {
     writable: true,
     value(this: HTMLDialogElement): void {
@@ -59,7 +55,6 @@ if (typeof HTMLDialogElement.prototype.close !== "function") {
 
 // jsdom doesn't implement the Web Animations API; Svelte transitions (fade/fly) rely on it.
 // The stub finishes asynchronously so outro transitions complete and elements unmount.
-// oxlint-disable-next-line no-extend-native -- jsdom polyfill, not production code
 Object.defineProperty(Element.prototype, "animate", {
   writable: true,
   value: () => {

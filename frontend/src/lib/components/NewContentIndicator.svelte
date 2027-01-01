@@ -12,18 +12,18 @@
 
   interface Props {
     /** Whether to show the indicator. */
-    visible: boolean
+    visible: boolean;
     /** Number of unseen content chunks (shown as badge when > 0). */
-    unseenCount?: number
+    unseenCount?: number;
     /** Callback when user clicks to jump to bottom. */
-    onJumpToBottom: () => void
+    onJumpToBottom: () => void;
   }
 
-  let { visible, unseenCount = 0, onJumpToBottom }: Props = $props()
+  let { visible, unseenCount = 0, onJumpToBottom }: Props = $props();
 
   /** Format the unseen count for display. */
-  let displayCount = $derived(unseenCount > 99 ? '99+' : String(unseenCount))
-  let showCount = $derived(unseenCount > 0)
+  let displayCount = $derived(unseenCount > 99 ? "99+" : String(unseenCount));
+  let showCount = $derived(unseenCount > 0);
 </script>
 
 {#if visible}
@@ -31,7 +31,7 @@
     type="button"
     class="new-content-indicator"
     onclick={onJumpToBottom}
-    aria-label={showCount ? `${unseenCount} new updates, jump to bottom` : 'Jump to new content'}
+    aria-label={showCount ? `${unseenCount} new updates, jump to bottom` : "Jump to new content"}
   >
     <span class="indicator-content">
       <svg
@@ -107,8 +107,12 @@
     }
 
     @keyframes indicator-fade-in {
-      from { opacity: 0; }
-      to { opacity: 1; }
+      from {
+        opacity: 0;
+      }
+      to {
+        opacity: 1;
+      }
     }
   }
 
@@ -151,7 +155,8 @@
   }
 
   @keyframes arrow-bounce {
-    0%, 100% {
+    0%,
+    100% {
       transform: translateY(0);
     }
     50% {

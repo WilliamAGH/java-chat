@@ -3,8 +3,8 @@
     CONTACT_MESSAGE_MAX_LENGTH,
     CONTACT_NAME_MAX_LENGTH,
     ContactSubmissionSchema,
-  } from '../validation/schemas'
-  import { submitContactMessage, type ContactSubmitFailure } from '../services/contact'
+  } from "../validation/schemas";
+  import { submitContactMessage, type ContactSubmitFailure } from "../services/contact";
 
   /**
    * Contact page at the /contact route.
@@ -15,46 +15,48 @@
    */
   interface Props {
     /** SPA navigation for internal links; falls back to a full page load. */
-    onInternalNavigate?: (path: string) => void
+    onInternalNavigate?: (path: string) => void;
   }
 
-  let { onInternalNavigate }: Props = $props()
+  let { onInternalNavigate }: Props = $props();
 
-  type ContactSubmitPhase = 'editing' | 'submitting' | 'succeeded'
+  type ContactSubmitPhase = "editing" | "submitting" | "succeeded";
 
   interface ContactFieldErrors {
-    name?: string
-    email?: string
-    message?: string
+    name?: string;
+    email?: string;
+    message?: string;
   }
 
-  let contactName = $state('')
-  let contactEmail = $state('')
-  let contactMessage = $state('')
-  let honeypotWebsite = $state('')
-  const renderedAtEpochMs = Date.now()
+  let contactName = $state("");
+  let contactEmail = $state("");
+  let contactMessage = $state("");
+  let honeypotWebsite = $state("");
+  const renderedAtEpochMs = Date.now();
 
-  let submitPhase = $state<ContactSubmitPhase>('editing')
-  let fieldErrors = $state<ContactFieldErrors>({})
-  let submissionFailure = $state<ContactSubmitFailure | null>(null)
+  let submitPhase = $state<ContactSubmitPhase>("editing");
+  let fieldErrors = $state<ContactFieldErrors>({});
+  let submissionFailure = $state<ContactSubmitFailure | null>(null);
 
-  function fieldErrorsFromIssues(issues: { path: PropertyKey[]; message: string }[]): ContactFieldErrors {
-    const nextFieldErrors: ContactFieldErrors = {}
+  function fieldErrorsFromIssues(
+    issues: { path: PropertyKey[]; message: string }[],
+  ): ContactFieldErrors {
+    const nextFieldErrors: ContactFieldErrors = {};
     for (const issue of issues) {
-      const issueField = issue.path[0]
-      if (issueField === 'name' || issueField === 'email' || issueField === 'message') {
-        nextFieldErrors[issueField] ??= issue.message
+      const issueField = issue.path[0];
+      if (issueField === "name" || issueField === "email" || issueField === "message") {
+        nextFieldErrors[issueField] ??= issue.message;
       } else {
-        console.error('[ContactPage] Submission blocked on a hidden field:', issue)
+        console.error("[ContactPage] Submission blocked on a hidden field:", issue);
       }
     }
-    return nextFieldErrors
+    return nextFieldErrors;
   }
 
   async function handleContactSubmit(submitEvent: SubmitEvent): Promise<void> {
-    submitEvent.preventDefault()
-    if (submitPhase === 'submitting') {
-      return
+    submitEvent.preventDefault();
+    if (submitPhase === "submitting") {
+      return;
     }
 
     const submissionValidation = ContactSubmissionSchema.safeParse({
@@ -63,50 +65,50 @@
       message: contactMessage,
       website: honeypotWebsite,
       renderedAt: renderedAtEpochMs,
-    })
+    });
 
     if (!submissionValidation.success) {
-      fieldErrors = fieldErrorsFromIssues(submissionValidation.error.issues)
-      return
+      fieldErrors = fieldErrorsFromIssues(submissionValidation.error.issues);
+      return;
     }
 
-    fieldErrors = {}
-    submissionFailure = null
-    submitPhase = 'submitting'
+    fieldErrors = {};
+    submissionFailure = null;
+    submitPhase = "submitting";
 
-    const submitOutcome = await submitContactMessage(submissionValidation.data)
+    const submitOutcome = await submitContactMessage(submissionValidation.data);
 
     if (submitOutcome.success) {
-      submitPhase = 'succeeded'
-      return
+      submitPhase = "succeeded";
+      return;
     }
 
-    submitPhase = 'editing'
-    submissionFailure = submitOutcome.error
+    submitPhase = "editing";
+    submissionFailure = submitOutcome.error;
   }
 
   function clearFieldError(fieldName: keyof ContactFieldErrors): void {
     if (fieldErrors[fieldName]) {
-      fieldErrors = { ...fieldErrors, [fieldName]: undefined }
+      fieldErrors = { ...fieldErrors, [fieldName]: undefined };
     }
   }
 
   function composeAnotherMessage(): void {
-    contactName = ''
-    contactEmail = ''
-    contactMessage = ''
-    honeypotWebsite = ''
-    submitPhase = 'editing'
-    fieldErrors = {}
-    submissionFailure = null
+    contactName = "";
+    contactEmail = "";
+    contactMessage = "";
+    honeypotWebsite = "";
+    submitPhase = "editing";
+    fieldErrors = {};
+    submissionFailure = null;
   }
 
   function navigateToPrivacy(clickEvent: MouseEvent): void {
     if (!onInternalNavigate) {
-      return
+      return;
     }
-    clickEvent.preventDefault()
-    onInternalNavigate('/privacy')
+    clickEvent.preventDefault();
+    onInternalNavigate("/privacy");
   }
 </script>
 
@@ -126,17 +128,26 @@
       <div class="kicker">Support</div>
       <h1>Contact</h1>
       <p class="deck">
-        Questions, feedback, or privacy requests — send a message and it lands
-        directly with the team.
+        Questions, feedback, or privacy requests — send a message and it lands directly with the
+        team.
       </p>
     </header>
 
     <div class="contact-layout">
       <div class="contact-body">
-        {#if submitPhase === 'succeeded'}
+        {#if submitPhase === "succeeded"}
           <div class="contact-success" role="status">
-            <svg class="contact-success-icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-              <path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/>
+            <svg
+              class="contact-success-icon"
+              viewBox="0 0 20 20"
+              fill="currentColor"
+              aria-hidden="true"
+            >
+              <path
+                fill-rule="evenodd"
+                d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z"
+                clip-rule="evenodd"
+              />
             </svg>
             <h2 class="contact-success-heading">Message sent</h2>
             <p class="contact-success-text">
@@ -167,12 +178,12 @@
                 type="text"
                 name="name"
                 bind:value={contactName}
-                oninput={() => clearFieldError('name')}
+                oninput={() => clearFieldError("name")}
                 autocomplete="name"
                 maxlength={CONTACT_NAME_MAX_LENGTH}
-                disabled={submitPhase === 'submitting'}
-                aria-invalid={fieldErrors.name ? 'true' : undefined}
-                aria-describedby={fieldErrors.name ? 'contact-name-error' : undefined}
+                disabled={submitPhase === "submitting"}
+                aria-invalid={fieldErrors.name ? "true" : undefined}
+                aria-describedby={fieldErrors.name ? "contact-name-error" : undefined}
               />
               {#if fieldErrors.name}
                 <p class="field-error" id="contact-name-error">{fieldErrors.name}</p>
@@ -186,11 +197,11 @@
                 type="email"
                 name="email"
                 bind:value={contactEmail}
-                oninput={() => clearFieldError('email')}
+                oninput={() => clearFieldError("email")}
                 autocomplete="email"
-                disabled={submitPhase === 'submitting'}
-                aria-invalid={fieldErrors.email ? 'true' : undefined}
-                aria-describedby={fieldErrors.email ? 'contact-email-error' : undefined}
+                disabled={submitPhase === "submitting"}
+                aria-invalid={fieldErrors.email ? "true" : undefined}
+                aria-describedby={fieldErrors.email ? "contact-email-error" : undefined}
               />
               {#if fieldErrors.email}
                 <p class="field-error" id="contact-email-error">{fieldErrors.email}</p>
@@ -203,23 +214,21 @@
                 id="contact-message"
                 name="message"
                 bind:value={contactMessage}
-                oninput={() => clearFieldError('message')}
+                oninput={() => clearFieldError("message")}
                 rows="7"
                 maxlength={CONTACT_MESSAGE_MAX_LENGTH}
-                disabled={submitPhase === 'submitting'}
-                aria-invalid={fieldErrors.message ? 'true' : undefined}
-                aria-describedby={fieldErrors.message ? 'contact-message-error' : undefined}
+                disabled={submitPhase === "submitting"}
+                aria-invalid={fieldErrors.message ? "true" : undefined}
+                aria-describedby={fieldErrors.message ? "contact-message-error" : undefined}
               ></textarea>
               {#if fieldErrors.message}
                 <p class="field-error" id="contact-message-error">{fieldErrors.message}</p>
               {/if}
             </div>
 
-            {#if submissionFailure?.kind === 'rate-limited'}
-              <p class="form-notice" role="status">
-                Too many messages — please try again later.
-              </p>
-            {:else if submissionFailure?.kind === 'rejected'}
+            {#if submissionFailure?.kind === "rate-limited"}
+              <p class="form-notice" role="status">Too many messages — please try again later.</p>
+            {:else if submissionFailure?.kind === "rejected"}
               <p class="form-notice form-notice-error" role="alert">{submissionFailure.message}</p>
             {:else if submissionFailure}
               <p class="form-notice form-notice-error" role="alert">
@@ -227,9 +236,16 @@
               </p>
             {/if}
 
-            <button type="submit" class="submit-btn" disabled={submitPhase === 'submitting'}>
-              {#if submitPhase === 'submitting'}
-                <svg class="spinner" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <button type="submit" class="submit-btn" disabled={submitPhase === "submitting"}>
+              {#if submitPhase === "submitting"}
+                <svg
+                  class="spinner"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
                   <circle cx="12" cy="12" r="10" stroke-dasharray="60" stroke-dashoffset="20" />
                 </svg>
                 <span>Sending…</span>
@@ -244,16 +260,15 @@
       <aside class="contact-aside" aria-label="Other ways to reach us">
         <h2>Privacy requests</h2>
         <p>
-          Access, correction, or deletion of your personal information is covered
-          by the <a href="/privacy" onclick={navigateToPrivacy}>Privacy Policy</a>,
-          or email
-          <a href="mailto:privacy@javachat.ai">privacy@javachat.ai</a> from the
-          address associated with your account.
+          Access, correction, or deletion of your personal information is covered by the
+          <a href="/privacy" onclick={navigateToPrivacy}>Privacy Policy</a>, or email
+          <a href="mailto:privacy@javachat.ai">privacy@javachat.ai</a> from the address associated
+          with your account.
         </p>
         <h2>What to include</h2>
         <p>
-          A short description of what you were doing and what went wrong is
-          enough — no logs needed. We reply to the address you provide.
+          A short description of what you were doing and what went wrong is enough — no logs needed.
+          We reply to the address you provide.
         </p>
       </aside>
     </div>
@@ -384,8 +399,8 @@
     box-shadow: 0 0 0 3px var(--color-accent-subtle);
   }
 
-  .form-field input[aria-invalid='true'],
-  .form-field textarea[aria-invalid='true'] {
+  .form-field input[aria-invalid="true"],
+  .form-field textarea[aria-invalid="true"] {
     border-color: var(--color-error);
   }
 
@@ -454,8 +469,12 @@
   }
 
   @keyframes spin {
-    from { transform: rotate(0deg); }
-    to { transform: rotate(360deg); }
+    from {
+      transform: rotate(0deg);
+    }
+    to {
+      transform: rotate(360deg);
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

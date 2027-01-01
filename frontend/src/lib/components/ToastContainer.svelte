@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { toasts, dismissToast } from '../stores/toastStore'
+  import { toasts, dismissToast } from "../stores/toastStore";
 
   const severityLabel: Record<string, string> = {
-    error: 'Error',
-    info: 'Notice'
-  }
+    error: "Error",
+    info: "Notice",
+  };
 </script>
 
 <div class="toast-container">
@@ -14,7 +14,7 @@
         <p class="toast__message">
           {notice.message}
           {#if notice.action}
-            <span class="toast__divider"> — </span>
+            <span class="toast__divider">—</span>
             <a class="toast__action" href={notice.action.href}>{notice.action.label}</a>
           {/if}
         </p>
@@ -25,7 +25,7 @@
       <button
         class="toast__dismiss"
         type="button"
-        aria-label={`Dismiss ${severityLabel[notice.severity] ?? 'notice'}`}
+        aria-label={`Dismiss ${severityLabel[notice.severity] ?? "notice"}`}
         onclick={() => dismissToast(notice.id)}
       >
         ✕

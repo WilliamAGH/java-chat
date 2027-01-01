@@ -1,32 +1,32 @@
 <script lang="ts">
   interface Props {
-    onSuggestionClick: (suggestion: string) => void
+    onSuggestionClick: (suggestion: string) => void;
   }
 
-  let { onSuggestionClick }: Props = $props()
+  let { onSuggestionClick }: Props = $props();
 
   const suggestions = [
     {
       title: "What's new in Java 25?",
-      description: 'Latest features and changes',
-      query: "What's new in Java 25?"
+      description: "Latest features and changes",
+      query: "What's new in Java 25?",
     },
     {
-      title: 'What are Records?',
-      description: 'Immutable data classes',
-      query: 'What are records in Java and when should I use them?'
+      title: "What are Records?",
+      description: "Immutable data classes",
+      query: "What are records in Java and when should I use them?",
     },
     {
-      title: 'Virtual Threads',
-      description: 'Lightweight concurrency',
-      query: 'How do virtual threads work in Java?'
+      title: "Virtual Threads",
+      description: "Lightweight concurrency",
+      query: "How do virtual threads work in Java?",
     },
     {
-      title: 'Pattern Matching',
-      description: 'Modern switch expressions',
-      query: 'Explain pattern matching for switch in Java'
-    }
-  ]
+      title: "Pattern Matching",
+      description: "Modern switch expressions",
+      query: "Explain pattern matching for switch in Java",
+    },
+  ];
 </script>
 
 <div class="welcome">
@@ -36,8 +36,8 @@
       <span class="title-accent">Java</span>
     </h1>
     <p class="welcome-subtitle">
-      Get AI-powered answers from the official JDK 25 documentation.
-      Ask about APIs, patterns, or best practices.
+      Get AI-powered answers from the official JDK 25 documentation. Ask about APIs, patterns, or
+      best practices.
     </p>
   </div>
 
@@ -53,7 +53,11 @@
           <span class="suggestion-title">{suggestion.title}</span>
           <span class="suggestion-desc">{suggestion.description}</span>
           <svg class="suggestion-arrow" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-            <path fill-rule="evenodd" d="M3 10a.75.75 0 0 1 .75-.75h10.638L10.23 5.29a.75.75 0 1 1 1.04-1.08l5.5 5.25a.75.75 0 0 1 0 1.08l-5.5 5.25a.75.75 0 1 1-1.04-1.08l4.158-3.96H3.75A.75.75 0 0 1 3 10Z" clip-rule="evenodd"/>
+            <path
+              fill-rule="evenodd"
+              d="M3 10a.75.75 0 0 1 .75-.75h10.638L10.23 5.29a.75.75 0 1 1 1.04-1.08l5.5 5.25a.75.75 0 0 1 0 1.08l-5.5 5.25a.75.75 0 1 1-1.04-1.08l4.158-3.96H3.75A.75.75 0 0 1 3 10Z"
+              clip-rule="evenodd"
+            />
           </svg>
         </button>
       {/each}
@@ -273,7 +277,6 @@
     .suggestion-desc {
       font-size: var(--text-xs);
     }
-
   }
 
   /* Small phones */

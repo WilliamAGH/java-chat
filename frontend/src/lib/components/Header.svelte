@@ -4,26 +4,21 @@
     clerkAuthentication,
     openSignIn,
     openSignUp,
-  } from '../composables/clerkAuthentication.svelte'
-  import type { ApplicationView } from '../services/pageMetadata'
-  import HeaderMenu from './HeaderMenu.svelte'
+  } from "../composables/clerkAuthentication.svelte";
+  import type { ApplicationView } from "../services/pageMetadata";
+  import HeaderMenu from "./HeaderMenu.svelte";
 
   interface Props {
-    currentView: ApplicationView
+    currentView: ApplicationView;
   }
 
-  let { currentView = $bindable('chat') }: Props = $props()
+  let { currentView = $bindable("chat") }: Props = $props();
 </script>
 
 <header class="header">
   <div class="header-inner">
     <a href="/" class="brand" aria-label="JavaChat Home">
-      <img
-        class="brand-mark"
-        src="/assets/javachat_cup_star_256.png"
-        alt=""
-        aria-hidden="true"
-      />
+      <img class="brand-mark" src="/assets/javachat_cup_star_256.png" alt="" aria-hidden="true" />
       <span class="brand-text">JavaChat</span>
     </a>
 
@@ -31,13 +26,17 @@
       <button
         type="button"
         class="nav-tab"
-        class:active={currentView === 'chat'}
+        class:active={currentView === "chat"}
         aria-label="Chat"
-        aria-current={currentView === 'chat' ? 'page' : undefined}
-        onclick={() => currentView = 'chat'}
+        aria-current={currentView === "chat" ? "page" : undefined}
+        onclick={() => (currentView = "chat")}
       >
         <svg class="nav-icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-          <path fill-rule="evenodd" d="M10 2c-4.411 0-8 2.91-8 6.5 0 1.778.785 3.4 2.071 4.615l-.614 2.307a.5.5 0 0 0 .695.577l2.756-1.103A9.1 9.1 0 0 0 10 15.5c4.411 0 8-2.91 8-6.5S14.411 2 10 2Z" clip-rule="evenodd"/>
+          <path
+            fill-rule="evenodd"
+            d="M10 2c-4.411 0-8 2.91-8 6.5 0 1.778.785 3.4 2.071 4.615l-.614 2.307a.5.5 0 0 0 .695.577l2.756-1.103A9.1 9.1 0 0 0 10 15.5c4.411 0 8-2.91 8-6.5S14.411 2 10 2Z"
+            clip-rule="evenodd"
+          />
         </svg>
         <span>Chat</span>
       </button>
@@ -45,32 +44,36 @@
       <button
         type="button"
         class="nav-tab"
-        class:active={currentView === 'learn'}
+        class:active={currentView === "learn"}
         aria-label="Learn"
-        aria-current={currentView === 'learn' ? 'page' : undefined}
-        onclick={() => currentView = 'learn'}
+        aria-current={currentView === "learn" ? "page" : undefined}
+        onclick={() => (currentView = "learn")}
       >
         <svg class="nav-icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-          <path d="M10.75 16.82A7.462 7.462 0 0 1 15 15.5c.71 0 1.396.098 2.046.282A.75.75 0 0 0 18 15.06v-11a.75.75 0 0 0-.546-.721A9.006 9.006 0 0 0 15 3a8.963 8.963 0 0 0-4.25 1.065V16.82ZM9.25 4.065A8.963 8.963 0 0 0 5 3c-.85 0-1.673.118-2.454.339A.75.75 0 0 0 2 4.06v11a.75.75 0 0 0 .954.721A7.462 7.462 0 0 1 5 15.5c1.579 0 3.042.487 4.25 1.32V4.065Z"/>
+          <path
+            d="M10.75 16.82A7.462 7.462 0 0 1 15 15.5c.71 0 1.396.098 2.046.282A.75.75 0 0 0 18 15.06v-11a.75.75 0 0 0-.546-.721A9.006 9.006 0 0 0 15 3a8.963 8.963 0 0 0-4.25 1.065V16.82ZM9.25 4.065A8.963 8.963 0 0 0 5 3c-.85 0-1.673.118-2.454.339A.75.75 0 0 0 2 4.06v11a.75.75 0 0 0 .954.721A7.462 7.462 0 0 1 5 15.5c1.579 0 3.042.487 4.25 1.32V4.065Z"
+          />
         </svg>
         <span>Learn</span>
       </button>
-      </nav>
+    </nav>
 
     <!-- Right-edge cluster: the auth control must always sit immediately
          left of the menu trigger, so both live in one flex group. Spreading
          them as separate `space-between` children let the avatar drift
          across the header on wide viewports. -->
     <div class="header-actions">
-      {#if clerkAuthentication.phase === 'ready'}
+      {#if clerkAuthentication.phase === "ready"}
         <div class="auth-controls">
           {#if clerkAuthentication.signedInUser}
             <div class="user-button-host" {@attach attachUserButton}></div>
           {:else}
-            <button type="button" class="auth-button" onclick={() => openSignIn()}>
-              Sign in
-            </button>
-            <button type="button" class="auth-button auth-button-primary" onclick={() => openSignUp()}>
+            <button type="button" class="auth-button" onclick={() => openSignIn()}>Sign in</button>
+            <button
+              type="button"
+              class="auth-button auth-button-primary"
+              onclick={() => openSignUp()}
+            >
               Sign up
             </button>
             <!-- Narrow viewports: one icon button keeps the header row within
@@ -83,7 +86,9 @@
               onclick={() => openSignIn()}
             >
               <svg class="nav-icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                <path d="M10 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM3.465 14.493a1.23 1.23 0 0 0 .41 1.412A9.957 9.957 0 0 0 10 18c2.31 0 4.438-.784 6.131-2.1.43-.333.604-.903.408-1.41a7.002 7.002 0 0 0-13.074.003Z"/>
+                <path
+                  d="M10 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM3.465 14.493a1.23 1.23 0 0 0 .41 1.412A9.957 9.957 0 0 0 10 18c2.31 0 4.438-.784 6.131-2.1.43-.333.604-.903.408-1.41a7.002 7.002 0 0 0-13.074.003Z"
+                />
               </svg>
             </button>
           {/if}
@@ -266,7 +271,6 @@
   .auth-button-icon {
     display: none;
   }
-
 
   /* Tablet and small laptops: icon-only navigation keeps brand + nav + auth +
      menu within the row (with labels the header needs ~985px, so anything

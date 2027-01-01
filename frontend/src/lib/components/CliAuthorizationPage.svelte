@@ -3,41 +3,41 @@
     clerkAuthentication,
     createCliApiKey,
     openSignIn,
-  } from '../composables/clerkAuthentication.svelte'
-  import { CliAuthorizationQuerySchema } from '../validation/schemas'
-  import { validateWithSchema } from '../validation/validate'
+  } from "../composables/clerkAuthentication.svelte";
+  import { CliAuthorizationQuerySchema } from "../validation/schemas";
+  import { validateWithSchema } from "../validation/validate";
 
   const authorizationQueryValidation = validateWithSchema(
     CliAuthorizationQuerySchema,
     Object.fromEntries(new URLSearchParams(globalThis.location.search)),
     globalThis.location.href,
-  )
+  );
 
-  let authorizationFailure = $state<string | null>(null)
-  let authorizationPending = $state(false)
+  let authorizationFailure = $state<string | null>(null);
+  let authorizationPending = $state(false);
 
   async function authorizeCli(): Promise<void> {
     if (!authorizationQueryValidation.success || authorizationPending) {
-      return
+      return;
     }
-    authorizationPending = true
-    authorizationFailure = null
+    authorizationPending = true;
+    authorizationFailure = null;
     try {
-      const apiKeySecret = await createCliApiKey(authorizationQueryValidation.validated.label)
+      const apiKeySecret = await createCliApiKey(authorizationQueryValidation.validated.label);
       const callbackUrl = new URL(
         `http://127.0.0.1:${authorizationQueryValidation.validated.port}/callback`,
-      )
+      );
       callbackUrl.hash = new URLSearchParams({
         state: authorizationQueryValidation.validated.state,
         key: apiKeySecret,
-      }).toString()
-      globalThis.location.assign(callbackUrl)
+      }).toString();
+      globalThis.location.assign(callbackUrl);
     } catch (authorizationError) {
-      authorizationPending = false
+      authorizationPending = false;
       authorizationFailure =
         authorizationError instanceof Error
           ? authorizationError.message
-          : 'JavaChat CLI authorization failed.'
+          : "JavaChat CLI authorization failed.";
     }
   }
 </script>
@@ -56,23 +56,23 @@
         This authorization request is invalid. Return to your terminal and run
         <code>javachat auth login</code> again.
       </p>
-    {:else if clerkAuthentication.phase === 'disabled' || clerkAuthentication.phase === 'failed'}
+    {:else if clerkAuthentication.phase === "disabled" || clerkAuthentication.phase === "failed"}
       <p role="alert">
-        Account security is unavailable in this build or browser. Return to your terminal and
-        target a Clerk-enabled JavaChat deployment.
+        Account security is unavailable in this build or browser. Return to your terminal and target
+        a Clerk-enabled JavaChat deployment.
       </p>
-    {:else if clerkAuthentication.phase === 'loading'}
+    {:else if clerkAuthentication.phase === "loading"}
       <p>Loading account security…</p>
     {:else if !clerkAuthentication.signedInUser}
       <p>Sign in to choose the account that will own this API key.</p>
       <button type="button" onclick={openSignIn}>Sign in</button>
     {:else}
       <p>
-        Approve <strong>{authorizationQueryValidation.validated.label}</strong> to ask JavaChat
-        from this terminal. The new key can be revoked from your Clerk account.
+        Approve <strong>{authorizationQueryValidation.validated.label}</strong> to ask JavaChat from
+        this terminal. The new key can be revoked from your Clerk account.
       </p>
       <button type="button" onclick={authorizeCli} disabled={authorizationPending}>
-        {authorizationPending ? 'Authorizing…' : 'Authorize terminal'}
+        {authorizationPending ? "Authorizing…" : "Authorize terminal"}
       </button>
     {/if}
 

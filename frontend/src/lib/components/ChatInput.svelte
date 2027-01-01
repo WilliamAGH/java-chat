@@ -1,100 +1,100 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onMount } from "svelte";
 
   /** Default placeholder text for the chat input field. */
-  const DEFAULT_PLACEHOLDER = 'Ask about Java...'
+  const DEFAULT_PLACEHOLDER = "Ask about Java...";
 
   interface Props {
     /** Callback invoked when user submits a message. */
-    onSend: (message: string) => void
+    onSend: (message: string) => void;
     /** Whether the input should be disabled (e.g., during streaming). */
-    disabled?: boolean
+    disabled?: boolean;
     /** Placeholder text shown when input is empty. */
-    placeholder?: string
+    placeholder?: string;
   }
 
-  let { onSend, disabled = false, placeholder = DEFAULT_PLACEHOLDER }: Props = $props()
+  let { onSend, disabled = false, placeholder = DEFAULT_PLACEHOLDER }: Props = $props();
 
-  let inputValue = $state('')
-  let messageInput: HTMLTextAreaElement | null = $state(null)
-  let previousInputLength = 0
+  let inputValue = $state("");
+  let messageInput: HTMLTextAreaElement | null = $state(null);
+  let previousInputLength = 0;
   // Owned by the `.input-field` CSS max-height; read once on mount so the
   // resizer never hard-codes the cap.
-  let maxInputHeightPx = Number.POSITIVE_INFINITY
+  let maxInputHeightPx = Number.POSITIVE_INFINITY;
 
   function submitMessage(): void {
-    const submittedMessage = inputValue.trim()
-    if (!submittedMessage || disabled) return
+    const submittedMessage = inputValue.trim();
+    if (!submittedMessage || disabled) return;
 
-    onSend(submittedMessage)
-    inputValue = ''
-    previousInputLength = 0
+    onSend(submittedMessage);
+    inputValue = "";
+    previousInputLength = 0;
     if (messageInput) {
-      messageInput.style.height = 'auto'
+      messageInput.style.height = "auto";
     }
   }
 
   function handleFormSubmit(submitEvent: SubmitEvent): void {
-    submitEvent.preventDefault()
-    submitMessage()
+    submitEvent.preventDefault();
+    submitMessage();
   }
 
   function handleKeyDown(keyboardEvent: KeyboardEvent): void {
-    if (keyboardEvent.isComposing) return
+    if (keyboardEvent.isComposing) return;
 
-    if (keyboardEvent.key === 'Enter' && !keyboardEvent.shiftKey) {
-      keyboardEvent.preventDefault()
-      submitMessage()
+    if (keyboardEvent.key === "Enter" && !keyboardEvent.shiftKey) {
+      keyboardEvent.preventDefault();
+      submitMessage();
     }
   }
 
   function autoResize(inputEvent: Event): void {
-    if (inputEvent instanceof InputEvent && inputEvent.isComposing) return
-    if (!messageInput) return
+    if (inputEvent instanceof InputEvent && inputEvent.isComposing) return;
+    if (!messageInput) return;
 
-    const inputShrank = messageInput.value.length < previousInputLength
-    previousInputLength = messageInput.value.length
+    const inputShrank = messageInput.value.length < previousInputLength;
+    previousInputLength = messageInput.value.length;
 
     // Collapse to `auto` only when text was deleted. Growth measures cleanly
     // from the current height, and skipping the collapse avoids the transient
     // shrink that makes iOS Safari re-center the caret (the visible "jump").
     if (inputShrank) {
-      messageInput.style.height = 'auto'
+      messageInput.style.height = "auto";
     }
 
-    const targetHeightPx = Math.min(messageInput.scrollHeight, maxInputHeightPx)
+    const targetHeightPx = Math.min(messageInput.scrollHeight, maxInputHeightPx);
     if (messageInput.offsetHeight !== targetHeightPx) {
-      messageInput.style.height = `${targetHeightPx}px`
+      messageInput.style.height = `${targetHeightPx}px`;
     }
   }
 
   onMount(() => {
     if (messageInput) {
-      const cssMaxHeightPx = Number.parseFloat(getComputedStyle(messageInput).maxHeight)
+      const cssMaxHeightPx = Number.parseFloat(getComputedStyle(messageInput).maxHeight);
       if (Number.isFinite(cssMaxHeightPx)) {
-        maxInputHeightPx = cssMaxHeightPx
+        maxInputHeightPx = cssMaxHeightPx;
       }
     }
 
     function handleGlobalKeyDown(keyboardEvent: KeyboardEvent) {
-      if ((keyboardEvent.metaKey || keyboardEvent.ctrlKey) && keyboardEvent.key === 'k') {
-        keyboardEvent.preventDefault()
-        messageInput?.focus()
-        messageInput?.select()
+      if ((keyboardEvent.metaKey || keyboardEvent.ctrlKey) && keyboardEvent.key === "k") {
+        keyboardEvent.preventDefault();
+        messageInput?.focus();
+        messageInput?.select();
       }
-      if (keyboardEvent.key === 'Escape' && document.activeElement === messageInput) {
-        inputValue = ''
-        previousInputLength = 0
-        if (messageInput) messageInput.style.height = 'auto'
+      if (keyboardEvent.key === "Escape" && document.activeElement === messageInput) {
+        inputValue = "";
+        previousInputLength = 0;
+        if (messageInput) messageInput.style.height = "auto";
       }
     }
 
-    document.addEventListener('keydown', handleGlobalKeyDown)
+    document.addEventListener("keydown", handleGlobalKeyDown);
 
     return () => {
-      document.removeEventListener('keydown', handleGlobalKeyDown)
-    }
-  })
+      document.removeEventListener("keydown", handleGlobalKeyDown);
+    };
+  });
 </script>
 
 <div class="input-area">
@@ -120,19 +120,30 @@
         aria-label="Send message"
       >
         {#if disabled}
-          <svg class="spinner" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <svg
+            class="spinner"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            aria-hidden="true"
+          >
             <circle cx="12" cy="12" r="10" stroke-dasharray="60" stroke-dashoffset="20" />
           </svg>
         {:else}
           <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-            <path d="M3.105 2.288a.75.75 0 0 0-.826.95l1.414 4.926A1.5 1.5 0 0 0 5.135 9.25h6.115a.75.75 0 0 1 0 1.5H5.135a1.5 1.5 0 0 0-1.442 1.086l-1.414 4.926a.75.75 0 0 0 .826.95 28.897 28.897 0 0 0 15.293-7.155.75.75 0 0 0 0-1.114A28.897 28.897 0 0 0 3.105 2.288Z"/>
+            <path
+              d="M3.105 2.288a.75.75 0 0 0-.826.95l1.414 4.926A1.5 1.5 0 0 0 5.135 9.25h6.115a.75.75 0 0 1 0 1.5H5.135a1.5 1.5 0 0 0-1.442 1.086l-1.414 4.926a.75.75 0 0 0 .826.95 28.897 28.897 0 0 0 15.293-7.155.75.75 0 0 0 0-1.114A28.897 28.897 0 0 0 3.105 2.288Z"
+            />
           </svg>
         {/if}
       </button>
     </form>
 
     <p class="input-hint">
-      <span class="hint-text">Press <kbd>Enter</kbd> to send, <kbd>Shift + Enter</kbd> for new line</span>
+      <span class="hint-text">
+        Press <kbd>Enter</kbd> to send, <kbd>Shift + Enter</kbd> for new line
+      </span>
     </p>
   </div>
 </div>
@@ -229,8 +240,12 @@
   }
 
   @keyframes spin {
-    from { transform: rotate(0deg); }
-    to { transform: rotate(360deg); }
+    from {
+      transform: rotate(0deg);
+    }
+    to {
+      transform: rotate(360deg);
+    }
   }
 
   /* Hint */

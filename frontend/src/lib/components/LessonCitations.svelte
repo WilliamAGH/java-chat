@@ -1,15 +1,15 @@
 <script lang="ts">
-  import CitationPanel from './CitationPanel.svelte'
-  import type { Citation } from '../services/chat'
+  import CitationPanel from "./CitationPanel.svelte";
+  import type { Citation } from "../services/chat";
 
   interface Props {
-    citations: Citation[]
-    loaded: boolean
-    error: string | null
-    slug: string
+    citations: Citation[];
+    loaded: boolean;
+    error: string | null;
+    slug: string;
   }
 
-  let { citations, loaded, error, slug }: Props = $props()
+  let { citations, loaded, error, slug }: Props = $props();
 </script>
 
 {#if loaded && error}
@@ -18,7 +18,7 @@
   </div>
 {:else if loaded && citations.length > 0}
   <div class="lesson-citations">
-    <CitationPanel citations={citations} panelId={`lesson-citations-${slug}`} />
+    <CitationPanel {citations} panelId={`lesson-citations-${slug}`} />
   </div>
 {/if}
 
@@ -42,4 +42,3 @@
     font-style: italic;
   }
 </style>
-

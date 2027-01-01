@@ -1,33 +1,33 @@
 <script lang="ts">
-  import { parseMarkdown } from '../services/markdown'
-  import { applyJavaLanguageDetection } from '../services/javaLanguageDetection'
-  import { createDebouncedHighlighter } from '../utils/highlight'
+  import { parseMarkdown } from "../services/markdown";
+  import { applyJavaLanguageDetection } from "../services/javaLanguageDetection";
+  import { createDebouncedHighlighter } from "../utils/highlight";
 
-  let { markdown, isStreaming }: { markdown: string; isStreaming: boolean } = $props()
+  let { markdown, isStreaming }: { markdown: string; isStreaming: boolean } = $props();
 
-  let markdownElement: HTMLElement | null = $state(null)
+  let markdownElement: HTMLElement | null = $state(null);
 
-  const { scheduleHighlight, cleanup: cleanupHighlighter } = createDebouncedHighlighter()
+  const { scheduleHighlight, cleanup: cleanupHighlighter } = createDebouncedHighlighter();
 
-  let renderedMarkdownHtml = $derived(parseMarkdown(markdown, isStreaming))
+  let renderedMarkdownHtml = $derived(parseMarkdown(markdown, isStreaming));
 
   $effect(() => {
     if (renderedMarkdownHtml && markdownElement) {
       if (isStreaming) {
-        return cleanupHighlighter
+        return cleanupHighlighter;
       }
 
-      applyJavaLanguageDetection(markdownElement)
-      scheduleHighlight(markdownElement, isStreaming)
+      applyJavaLanguageDetection(markdownElement);
+      scheduleHighlight(markdownElement, isStreaming);
     }
 
-    return cleanupHighlighter
-  })
+    return cleanupHighlighter;
+  });
 </script>
 
 <div class="assistant-content" bind:this={markdownElement}>
   {@html renderedMarkdownHtml}
-  <span class={['cursor', isStreaming && 'visible']}></span>
+  <span class={["cursor", isStreaming && "visible"]}></span>
 </div>
 
 <style>

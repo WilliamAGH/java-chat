@@ -60,7 +60,7 @@ probe: ## Run an ephemeral JShell probe against compiled classes (FILE=<path out
 lint: lint-ast lint-frontend ## Run static analysis (Java + Frontend)
 	$(LOCKED_GRADLEW) spotbugsMain spotbugsTest pmdMain pmdTest
 
-lint-frontend: ## Run frontend linting (oxlint + ast-grep + svelte-check)
+lint-frontend: ## Run frontend linting (oxlint + ast-grep + svelte-check-native)
 	cd frontend && npm run lint && npm run check
 
 lint-ast: ## Run ast-grep rules for Java naming and type safety

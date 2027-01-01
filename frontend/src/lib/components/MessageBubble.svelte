@@ -1,36 +1,36 @@
 <script lang="ts">
-  import AssistantMarkdownBody from './AssistantMarkdownBody.svelte'
-  import type { ChatMessage } from '../services/chat'
-  import { isRecoverableCsrfErrorMessage } from '../services/csrf'
+  import AssistantMarkdownBody from "./AssistantMarkdownBody.svelte";
+  import type { ChatMessage } from "../services/chat";
+  import { isRecoverableCsrfErrorMessage } from "../services/csrf";
 
   interface Props {
-    message: ChatMessage
-    index: number
-    isStreaming?: boolean
+    message: ChatMessage;
+    index: number;
+    isStreaming?: boolean;
     /** Re-runs the question behind a failed, retryable assistant message. */
-    onRetry?: ((message: ChatMessage) => void) | undefined
+    onRetry?: ((message: ChatMessage) => void) | undefined;
   }
 
-  let { message, index, isStreaming = false, onRetry }: Props = $props()
+  let { message, index, isStreaming = false, onRetry }: Props = $props();
 
   /** Visual feedback state for clipboard operations. */
-  let copyState = $state<'idle' | 'success' | 'error'>('idle')
+  let copyState = $state<"idle" | "success" | "error">("idle");
 
   let showCsrfRefreshButton = $derived(
-    message.role === 'assistant' &&
+    message.role === "assistant" &&
       message.isError === true &&
-      isRecoverableCsrfErrorMessage(message.messageText)
-  )
+      isRecoverableCsrfErrorMessage(message.messageText),
+  );
 
   let showRetryButton = $derived(
-    message.role === 'assistant' &&
+    message.role === "assistant" &&
       message.errorRetryable === true &&
       !showCsrfRefreshButton &&
-      onRetry !== undefined
-  )
+      onRetry !== undefined,
+  );
 
   /** Duration to show copy feedback before returning to idle. */
-  const COPY_FEEDBACK_DURATION_MS = 1500
+  const COPY_FEEDBACK_DURATION_MS = 1500;
 
   /**
    * Copies text to clipboard with visual feedback.
@@ -38,44 +38,52 @@
    */
   async function copyToClipboard(text: string): Promise<void> {
     try {
-      await navigator.clipboard.writeText(text)
-      copyState = 'success'
+      await navigator.clipboard.writeText(text);
+      copyState = "success";
     } catch {
-      copyState = 'error'
+      copyState = "error";
     }
 
     setTimeout(() => {
-      copyState = 'idle'
-    }, COPY_FEEDBACK_DURATION_MS)
+      copyState = "idle";
+    }, COPY_FEEDBACK_DURATION_MS);
   }
 
-  let animationDelay = $derived(`${Math.min(index * 50, 200)}ms`)
+  let animationDelay = $derived(`${Math.min(index * 50, 200)}ms`);
 
   function reloadCurrentPage(): void {
-    if (typeof window === 'undefined') {
-      return
+    if (typeof window === "undefined") {
+      return;
     }
-    window.location.reload()
+    window.location.reload();
   }
 </script>
 
 <div
   class="message"
-  class:user={message.role === 'user'}
-  class:assistant={message.role === 'assistant'}
+  class:user={message.role === "user"}
+  class:assistant={message.role === "assistant"}
   class:error={message.isError}
   class:streaming={isStreaming}
   style:animation-delay={animationDelay}
 >
-  {#if message.role === 'assistant'}
+  {#if message.role === "assistant"}
     <div class="avatar">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-        <path d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09ZM18.259 8.715 18 9.75l-.259-1.035a3.375 3.375 0 0 0-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 0 0 2.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 0 0 2.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 0 0-2.456 2.456ZM16.894 20.567 16.5 21.75l-.394-1.183a2.25 2.25 0 0 0-1.423-1.423L13.5 18.75l1.183-.394a2.25 2.25 0 0 0 1.423-1.423l.394-1.183.394 1.183a2.25 2.25 0 0 0 1.423 1.423l1.183.394-1.183.394a2.25 2.25 0 0 0-1.423 1.423Z" />
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.5"
+        aria-hidden="true"
+      >
+        <path
+          d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09ZM18.259 8.715 18 9.75l-.259-1.035a3.375 3.375 0 0 0-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 0 0 2.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 0 0 2.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 0 0-2.456 2.456ZM16.894 20.567 16.5 21.75l-.394-1.183a2.25 2.25 0 0 0-1.423-1.423L13.5 18.75l1.183-.394a2.25 2.25 0 0 0 1.423-1.423l.394-1.183.394 1.183a2.25 2.25 0 0 0 1.423 1.423l1.183.394-1.183.394a2.25 2.25 0 0 0-1.423 1.423Z"
+        />
       </svg>
     </div>
   {/if}
 
-  {#if message.role === 'user'}
+  {#if message.role === "user"}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (WCAG 2.1.1 requires the scrollable message region to be keyboard focusable.) -->
     <div class="bubble" role="region" aria-label={`Your message ${index + 1}`} tabindex="0">
       <p class="user-text">{message.messageText}</p>
@@ -102,30 +110,52 @@
     </div>
   {/if}
 
-  {#if message.role === 'assistant' && !message.isError}
+  {#if message.role === "assistant" && !message.isError}
     <div class="bubble-actions" aria-hidden={isStreaming}>
       <button
         type="button"
         class="action-btn"
-        class:action-btn--success={copyState === 'success'}
-        class:action-btn--error={copyState === 'error'}
+        class:action-btn--success={copyState === "success"}
+        class:action-btn--error={copyState === "error"}
         disabled={isStreaming}
         onclick={() => copyToClipboard(message.messageText)}
-        title={copyState === 'success' ? 'Copied!' : copyState === 'error' ? 'Copy failed' : 'Copy message'}
-        aria-label={copyState === 'success' ? 'Copied to clipboard' : copyState === 'error' ? 'Failed to copy' : 'Copy message'}
+        title={
+          copyState === "success"
+            ? "Copied!"
+            : copyState === "error"
+              ? "Copy failed"
+              : "Copy message"
+        }
+        aria-label={
+          copyState === "success"
+            ? "Copied to clipboard"
+            : copyState === "error"
+              ? "Failed to copy"
+              : "Copy message"
+        }
       >
-        {#if copyState === 'success'}
+        {#if copyState === "success"}
           <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-            <path fill-rule="evenodd" d="M16.704 4.153a.75.75 0 0 1 .143 1.052l-8 10.5a.75.75 0 0 1-1.127.075l-4.5-4.5a.75.75 0 0 1 1.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 0 1 1.05-.143Z" clip-rule="evenodd"/>
+            <path
+              fill-rule="evenodd"
+              d="M16.704 4.153a.75.75 0 0 1 .143 1.052l-8 10.5a.75.75 0 0 1-1.127.075l-4.5-4.5a.75.75 0 0 1 1.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 0 1 1.05-.143Z"
+              clip-rule="evenodd"
+            />
           </svg>
-        {:else if copyState === 'error'}
+        {:else if copyState === "error"}
           <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-            <path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z"/>
+            <path
+              d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z"
+            />
           </svg>
         {:else}
           <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-            <path d="M7 3.5A1.5 1.5 0 0 1 8.5 2h3.879a1.5 1.5 0 0 1 1.06.44l3.122 3.12A1.5 1.5 0 0 1 17 6.622V12.5a1.5 1.5 0 0 1-1.5 1.5h-1v-3.379a3 3 0 0 0-.879-2.121L10.5 5.379A3 3 0 0 0 8.379 4.5H7v-1Z"/>
-            <path d="M4.5 6A1.5 1.5 0 0 0 3 7.5v9A1.5 1.5 0 0 0 4.5 18h7a1.5 1.5 0 0 0 1.5-1.5v-5.879a1.5 1.5 0 0 0-.44-1.06L9.44 6.439A1.5 1.5 0 0 0 8.378 6H4.5Z"/>
+            <path
+              d="M7 3.5A1.5 1.5 0 0 1 8.5 2h3.879a1.5 1.5 0 0 1 1.06.44l3.122 3.12A1.5 1.5 0 0 1 17 6.622V12.5a1.5 1.5 0 0 1-1.5 1.5h-1v-3.379a3 3 0 0 0-.879-2.121L10.5 5.379A3 3 0 0 0 8.379 4.5H7v-1Z"
+            />
+            <path
+              d="M4.5 6A1.5 1.5 0 0 0 3 7.5v9A1.5 1.5 0 0 0 4.5 18h7a1.5 1.5 0 0 0 1.5-1.5v-5.879a1.5 1.5 0 0 0-.44-1.06L9.44 6.439A1.5 1.5 0 0 0 8.378 6H4.5Z"
+            />
           </svg>
         {/if}
       </button>

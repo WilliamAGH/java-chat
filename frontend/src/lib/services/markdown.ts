@@ -361,7 +361,7 @@ function normalizeMarkdownForStreaming(content: string): string {
   let normalized = "";
   const codeRegionState = new MarkdownCodeRegionState();
 
-  for (let cursor = 0; cursor < content.length; ) {
+  for (let cursor = 0; cursor < content.length;) {
     const startOfLine = cursor === 0 || content[cursor - 1] === NEWLINE;
     if (
       startOfLine &&
@@ -484,7 +484,7 @@ function readEnrichmentOpening(src: string, index: number): EnrichmentOpening | 
 
 function findEnrichmentStart(src: string): number {
   const codeRegionState = new MarkdownCodeRegionState();
-  for (let cursor = 0; cursor < src.length; ) {
+  for (let cursor = 0; cursor < src.length;) {
     const startOfLine = cursor === 0 || src[cursor - 1] === NEWLINE;
     if (startOfLine && !codeRegionState.isInsideInlineCode()) {
       if (!codeRegionState.isInsideFence() && isIndentedCodeLine(src, cursor)) {
@@ -556,7 +556,7 @@ function resolveCloseIndexFromBraceRun(src: string, runStart: number): number {
 /** Finds the closing }} while keeping delimiters inside fenced and inline code literal. */
 function findEnrichmentClose(src: string, startIndex: number, isStreaming: boolean): number {
   const codeRegionState = new MarkdownCodeRegionState();
-  for (let cursor = startIndex; cursor < src.length; ) {
+  for (let cursor = startIndex; cursor < src.length;) {
     const startOfLine = cursor === startIndex || src[cursor - 1] === NEWLINE;
     if (startOfLine && !codeRegionState.isInsideInlineCode()) {
       if (!codeRegionState.isInsideFence() && isIndentedCodeLine(src, cursor)) {

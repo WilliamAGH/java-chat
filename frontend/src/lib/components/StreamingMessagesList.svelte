@@ -1,10 +1,10 @@
 <script lang="ts">
-  import type { ChatMessage } from '../services/chat'
-  import type { CitationPartialFailureStatus } from '../validation/schemas'
-  import type { Snippet } from 'svelte'
-  import { fly } from 'svelte/transition'
-  import MessageBubble from './MessageBubble.svelte'
-  import ThinkingIndicator from './ThinkingIndicator.svelte'
+  import type { ChatMessage } from "../services/chat";
+  import type { CitationPartialFailureStatus } from "../validation/schemas";
+  import type { Snippet } from "svelte";
+  import { fly } from "svelte/transition";
+  import MessageBubble from "./MessageBubble.svelte";
+  import ThinkingIndicator from "./ThinkingIndicator.svelte";
 
   /**
    * Reusable component for rendering a chat message list with streaming support.
@@ -18,16 +18,18 @@
    * (e.g., for adding CitationPanel wrappers).
    */
   interface Props {
-    messages: ChatMessage[]
-    isStreaming: boolean
-    statusMessage: string | null
-    statusDetails: string | null
-    citationWarning: CitationPartialFailureStatus | null
-    hasContent?: boolean
+    messages: ChatMessage[];
+    isStreaming: boolean;
+    statusMessage: string | null;
+    statusDetails: string | null;
+    citationWarning: CitationPartialFailureStatus | null;
+    hasContent?: boolean;
     /** Stable identifier for the in-progress assistant message (if present). */
-    streamingMessageId?: string | null
+    streamingMessageId?: string | null;
     /** Custom renderer for each message. Receives message, index, and streaming flag. Defaults to MessageBubble. */
-    messageRenderer?: Snippet<[{ message: ChatMessage; index: number; isStreaming: boolean }]> | undefined
+    messageRenderer?:
+      | Snippet<[{ message: ChatMessage; index: number; isStreaming: boolean }]>
+      | undefined;
   }
 
   let {
@@ -38,13 +40,14 @@
     citationWarning,
     hasContent = false,
     streamingMessageId = null,
-    messageRenderer
-  }: Props = $props()
+    messageRenderer,
+  }: Props = $props();
 </script>
 
 <div class="messages-list">
   {#each messages as message, messageIndex (message.messageId)}
-    {@const messageIsStreaming = isStreaming && !!streamingMessageId && message.messageId === streamingMessageId}
+    {@const messageIsStreaming =
+      isStreaming && !!streamingMessageId && message.messageId === streamingMessageId}
     {#if messageRenderer}
       {@render messageRenderer({ message, index: messageIndex, isStreaming: messageIsStreaming })}
     {:else}
@@ -53,9 +56,18 @@
   {/each}
 
   {#if citationWarning}
-    <section class="citation-warning" role="status" aria-label="Citation warning" aria-live="polite">
+    <section
+      class="citation-warning"
+      role="status"
+      aria-label="Citation warning"
+      aria-live="polite"
+    >
       <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-        <path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.88c.673 1.166-.168 2.625-1.515 2.625H3.72c-1.347 0-2.188-1.459-1.515-2.625l6.28-10.88ZM10 6.5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 6.5Zm0 7.25a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd" />
+        <path
+          fill-rule="evenodd"
+          d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.88c.673 1.166-.168 2.625-1.515 2.625H3.72c-1.347 0-2.188-1.459-1.515-2.625l6.28-10.88ZM10 6.5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 6.5Zm0 7.25a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z"
+          clip-rule="evenodd"
+        />
       </svg>
       <div>
         <p class="citation-warning-message">{citationWarning.message}</p>
