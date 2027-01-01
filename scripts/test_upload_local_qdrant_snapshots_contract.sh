@@ -34,6 +34,9 @@ if env -u QDRANT_API_KEY bash "$uploader_path" >/dev/null 2>&1; then
 fi
 
 mkdir -p "$TEST_WORK_DIRECTORY/bin" "$TEST_WORK_DIRECTORY/home/.local/state/java-chat"
+# Resolve the lease interpreter before the fixture replaces HOME and isolates tool settings.
+python_executable="$(python3 -I -c 'import sys; print(sys.executable)')"
+ln -s "$python_executable" "$TEST_WORK_DIRECTORY/bin/python3"
 touch "$TEST_WORK_DIRECTORY/home/.local/state/java-chat/queued-platform-documentation-staging.complete"
 cat > "$TEST_WORK_DIRECTORY/bin/curl" <<'FAKE_CURL'
 #!/bin/bash
